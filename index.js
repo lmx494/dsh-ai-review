@@ -1,0 +1,242 @@
+/**
+ * @local/dsh-ai-review — 独立审查插件（Host 半区）
+ *
+ * 给 agent 一个"召唤独立审查员"的工具：执行者产出交付物后，由异源模型
+ * 按统一协议做全量审查，输出结构化判定（verdict + 分级 findings + 确定性原文核验）。
+ *
+ * 阅读地图：
+ *   DEFAULTS/mergeConfig     配置与本机 settings.json 覆盖
+ *   TOOL/apply               宿主接线层
+ *   lib/review.js            审查编排：分块送证 / 只读补证闭环 / 反幻觉核验 / Panel 聚合
+ *   lib/plan-review.js       两遍审查的第二遍：按施工说明裁决第一遍的 findings
+ *   lib/render.js            过程视图与采纳情况的 Markdown 排版（纯函数）
+ *   lib/resolve.js           审查存档 + 执行方采纳声明（ai_review_resolve）
+ *   lib/json-util.js         共用的 JSON 提取与 severity 归一化
+ *   lib/models.js            模型家族隔离与按 mode 路由 / Panel 选型
+ *   lib/workspace.js         白名单目录内受控只读补证（read_lines/grep/list_files）
+ *   lib/verify.js            零 LLM 成本反幻觉对账 + 多模型 findings 合并
+ *   lib/history.js           JSONL 审查留痕与统计
+ *   lib/files.js             files / plan / diff 解析与行号标注
+ *   lib/llm.js               OpenAI 兼容单轮调用（唯一网络出口）
+ */
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { chat, Fail } from './lib/llm.js'
+import { review } from './lib/review.js'
+import { readHistoryStats, recordReview } from './lib/history.js'
+import { renderResolution, renderReview } from './lib/render.js'
+import { resolveReview } from './lib/resolve.js'
+import { toLosslessJson } from './lib/json-util.js'
+
+export const name = 'ai-review'
+export const version = createRequire(import.meta.url)('./package.json').version
+export const inject = ['tools']
+
+const NEW_DIR = path.join(os.homedir(), '.dsh', 'ai-review')
+
+function readGatewayPort() {
+  const p = parseInt(process.env.DSH_OPENAI_GATEWAY_PORT || '', 10)
+  return p >= 1 && p <= 65535 ? p : 8326
+}
+
+const DEFAULTS = {
+  enabled: true,
+  temperature: 0.2,                                 // 裁判采样温度；设为 null 则请求不携带该参数（部分推理端点不支持）
+  rootDir: '',                                      // 受控只读补证白名单根目录；留空=仅显式 root_dir 参数或 files 同 .git 仓库时开启
+  baseUrl: `http://127.0.0.1:${readGatewayPort()}/v1`, // 默认 DSH 内置网关；可改任意 OpenAI 兼容端点
+  apiKeyFile: path.join(os.homedir(), '.dsh', 'openai-gateway', 'api-key'),
+  apiKey: '',
+  reviewerModel: 'qodercn/q37fmodel',
+  reviewerFallbacks: [],
+  modeModels: {},                                   // 可选按 mode 路由模型，如 { plan: '...', security: '...' }
+  panelModels: [],                                  // 可选双模型 Panel 备选池（与 reviewerFallbacks 合并去同源）
+  securityPanel: false,                             // true 时 mode='security' 默认开双家族 Panel
+  panelSize: 2,
+  reviewTimeoutMs: 180_000,                         // 单次裁判/摘录调用上限
+  reviewTotalTimeoutMs: 600_000,                    // 整个 review() 总时限（含摘录+补证+多轮裁判）；0=不限
+  evidenceTimeoutMs: 120_000,
+  inlineMaxChars: 3000,
+  evidenceWindow: 3600,
+  evidenceMaxWindowsPerFile: 6,
+  evidenceTotalCap: 40_000,                         // 证据总字符预算；超出的文件如实标记"未送审"
+  maxEvidenceCalls: 20,
+  maxLookupRounds: 2,                               // 白名单目录只读补证最大轮数（0 关闭）
+  planBlindReview: true,                            // 有 plan 时两遍审查：第一遍不看 plan 盲审，第二遍按 plan 裁决；false=旧行为（plan 与证据一起送审）
+  requirePlan: false,                               // true=缺 plan 直接报错（流水线/团队强制施工说明时开）
+  requireTradeoff: true,                            // 提供了 plan 就要求写明取舍（没有就写"取舍：无（原因）"）；mode=plan 不检查
+  historyEnabled: true,
+  historyFile: path.join(NEW_DIR, 'history.jsonl'),
+  reviewsDir: path.join(NEW_DIR, 'reviews'),        // 每次审查的 finding 存档（供 ai_review_resolve 按 id 查找；不存源码）
+  resolutionsFile: path.join(NEW_DIR, 'resolutions.jsonl'), // 执行方采纳声明（自述，human_reviewed:false）
+}
+
+function expandHome(p) {
+  const s = String(p || '')
+  if (s === '~') return os.homedir()
+  if (s.startsWith('~/') || s.startsWith('~\\')) return path.join(os.homedir(), s.slice(2))
+  return s
+}
+
+function loadLocalSettings() {
+  try {
+    const p = path.join(NEW_DIR, 'settings.json')
+    if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, 'utf8'))
+  } catch { /* 解析失败静默，用 cordis 默认 */ }
+  return {}
+}
+
+/**
+ * 合并默认配置、cordis 传入配置与本机 settings.json 覆盖；
+ * 仅允许 DEFAULTS 已声明的键覆盖，防止拼写错误静默失效。
+ */
+export function mergeConfig(raw = {}) {
+  const cfg = { ...DEFAULTS, ...raw }
+  const local = loadLocalSettings()
+  for (const k of Object.keys(DEFAULTS)) {
+    if (local[k] !== undefined) cfg[k] = local[k]
+  }
+  for (const k of ['baseUrl', 'apiKeyFile', 'rootDir', 'historyFile', 'reviewsDir', 'resolutionsFile']) {
+    if (cfg[k]) cfg[k] = expandHome(cfg[k])
+  }
+  for (const k of ['reviewerFallbacks', 'panelModels']) {
+    cfg[k] = Array.isArray(cfg[k]) ? cfg[k].map(String) : []
+  }
+  cfg.modeModels = cfg.modeModels && typeof cfg.modeModels === 'object' && !Array.isArray(cfg.modeModels)
+    ? cfg.modeModels
+    : {}
+  return cfg
+}
+
+/* ============================== ai_review 工具 ============================== */
+
+const TOOL_DESCRIPTION = [
+  '独立审查：把交付物交给异源模型按协议全量审查，返回结构化判定（verdict + 分级 findings + 确定性原文核验）。',
+  '适用：写完代码/文档/方案后要第二意见时。支持任意文件与内联文本，不强绑 Git/PR。',
+  '用法建议：',
+  '1. plan 填施工说明（目标/方案/自查承诺/取舍），强烈推荐。必须写明取舍：为什么这么做、放弃了什么、已知限制；确实没有就写"取舍：无（原因）"，否则报错。提供后走两遍审查：第一遍裁判看不到 plan，只看交付物盲审；第二遍再拿 plan 裁决第一遍结论——已声明的取舍可撤销或降级对应 finding（须引用 plan 原句），未兑现的自查承诺会作为新问题提出。声明了自查，不等于自查成立；plan 不能豁免 must_have；',
+  '2. plan 要和交付物分开传，不要写进被审文件里，否则第一遍盲审失效；',
+  '3. author_model 填产出方模型名（若宿主未自动透传），插件按模型家族做同源拦截；',
+  '4. 传入 git 仓库内文件或 root_dir 时，裁判可受控执行最多几轮只读查证（read_lines/grep）核对调用方与类型定义；',
+  '5. 关键变更可传 panel: true 开启双异源模型交叉审查；每条 finding 的引文会做原文与行号反查（只核验引文能否定位，不核验结论对错）。',
+  '只给意见，不执行：永不修改被审对象。',
+].join('\n')
+//数组后面.join就是把这个一行行的数组变成更好的格式化的东西
+//这个对象给agent看的json标准，agent调用工具不是写代码而是输出结构化的json文本，
+//宿主拿到文本检验这个参数是否符合标准,如果符合标准,就调用review函数,否则就报错
+//类型是必须安装type
+// 工具结果：先给人读的视图，再附完整 JSON（agent 解析不受影响）
+const renderBoth = (viewOf) => (_args, value) => [
+  { type: 'text', text: viewOf(value) },
+  { type: 'text', text: JSON.stringify(value, null, 2) },
+]
+
+const TOOL = {
+  name: 'ai_review',
+  description: TOOL_DESCRIPTION,
+  parameters: {//parameters 是参数的意思
+    type: 'object', additionalProperties: false,//不允许加参数
+    properties: {
+      goal: { type: 'string', description: '任务目标一句话——裁判的"为什么"' },
+      files: {
+        type: 'array',
+        description: '交付物列表：文件路径字符串 / {path,label} / 内联文本 / {text,label}',
+        items: { anyOf: [{ type: 'string' }, { type: 'object' }] },
+      },
+      plan: { type: 'string', description: '施工说明：文本或文件路径（强烈推荐；必须含取舍声明，没有就写"取舍：无（原因）"）' },
+      diff: { type: 'string', description: '可选：unified diff 文本、diff 文件路径，或 working / staged / HEAD' },
+      focus: { type: 'string', description: '审查重点，如"并发安全""边界条件""向后兼容"' },
+      must_have: { type: 'string', description: '硬性要求——唯一能决定 pass 的东西' },
+      mode: { type: 'string', description: 'deliverable(默认,均衡) | plan(计划审查) | security(安全审查)' },
+      model: { type: 'string', description: '指定审查模型（缺省按 modeModels / reviewerModel 路由）' },
+      author_model: { type: 'string', description: '产出方模型名——启用"审查者≠作者（含同家族隔离）"校验' },
+      root_dir: { type: 'string', description: '可选：只读补证根目录（缺省时若 files 在 git 仓库内则自动探测仓库根）' },
+      lookup: { type: 'boolean', description: '可选：是否允许白名单目录内受控只读补证（默认存在根目录时开启）' },
+      panel: { type: 'boolean', description: '可选：是否开启双异源模型交叉审查（需要配好可用备选池）' },
+    },//类对象第一个参数是type，其他参数是properties
+    required: ['goal', 'files'],//required 是必填的意思，这里要求goal和files两个参数必填
+  },
+  output: {
+    schema: { type: 'object', additionalProperties: true },
+    render: renderBoth(renderReview),
+  },
+  async execute(args, exec) {//async 是异步的意思，await 是等待的意思，这里等待的是 review 函数执行完成
+    if (typeof args?.goal !== 'string' || !args.goal.trim()) throw new Error('ai_review: goal 必填非空字符串')
+    if (!Array.isArray(args?.files) || !args.files.length) throw new Error('ai_review: files 必填非空数组')
+    const authorModel = String(exec?.model || exec?.author_model || exec?.session?.model || '').trim()
+    const cwd = String(exec?.cwd || exec?.workspace || '').trim() || undefined
+    // 宿主会话日志拒绝 undefined/NaN，返回值统一清洗后再交给宿主
+    return toLosslessJson(await review(CURRENT, args, { chat, signal: exec?.signal, authorModel, cwd }))
+  },
+  presentCall: (args) => ({ card: 'generic', title: 'ai_review', rawInput: { goal: String(args?.goal ?? '').slice(0, 120) } }),
+}
+
+/* ============================== ai_review_resolve 工具 ============================== */
+
+const RESOLVE_DESCRIPTION = [
+  '执行方声明对一次 ai_review 结论的处理结果：按 finding 的 id 逐条写 fixed / partially_fixed / not_fixed / disputed。',
+  '在根据审查意见修改完交付物之后调用。review_id 和 id（F1、F2…；被撤销项为 W1…）来自 ai_review 的返回。',
+  '规则：not_fixed / disputed / partially_fixed 必须写 reason；fixed 要写 change（改了什么）。',
+  '声明是执行方自述：未修改和有异议的条目会列入"需要人工复核"，不会被当作结论。不调用模型，不修改任何文件。',
+].join('\n')
+
+const RESOLVE_TOOL = {
+  name: 'ai_review_resolve',
+  description: RESOLVE_DESCRIPTION,
+  parameters: {
+    type: 'object', additionalProperties: false,
+    properties: {
+      review_id: { type: 'string', description: 'ai_review 返回的 review_id，如 r20261203-a1b2c3' },
+      items: {
+        type: 'array',
+        description: '逐条声明',
+        items: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            id: { type: 'string', description: 'finding 的 id，如 F1' },
+            action: { type: 'string', description: 'fixed | partially_fixed | not_fixed | disputed' },
+            reason: { type: 'string', description: '为什么没改/有异议/只改了一部分（这三种必填）' },
+            change: { type: 'string', description: '改了什么（fixed 时应填）' },
+          },
+          required: ['id', 'action'],
+        },
+      },
+      author_model: { type: 'string', description: '可选：执行方模型名' },
+    },
+    required: ['review_id', 'items'],
+  },
+  output: {
+    schema: { type: 'object', additionalProperties: true },
+    render: renderBoth(renderResolution),
+  },
+  async execute(args, exec) {
+    const authorModel = String(args?.author_model || exec?.model || exec?.session?.model || '').trim()
+    return toLosslessJson(resolveReview(CURRENT, { ...args, author_model: authorModel }))
+  },
+  presentCall: (args) => ({ card: 'generic', title: 'ai_review_resolve', rawInput: { review_id: String(args?.review_id ?? '') } }),
+}
+
+let CURRENT = mergeConfig({})
+
+export { review, chat, Fail, readHistoryStats, recordReview, resolveReview, renderReview, renderResolution }
+
+export function apply(ctx, config) {
+  const cfg = mergeConfig(config)
+  CURRENT = cfg
+  if (!cfg.enabled) {
+    ctx.logger?.info?.('ai-review: disabled by config; tool not registered')
+    return
+  }
+  ctx.effect(() => {
+    const dispose = ctx.tools.register(TOOL)
+    ctx.logger?.info?.(`ai-review: ai_review registered (reviewer=${cfg.reviewerModel}, gateway=${cfg.baseUrl})`)
+    return () => dispose?.()
+  }, 'ai-review: tool')
+  ctx.effect(() => {
+    const dispose = ctx.tools.register(RESOLVE_TOOL)
+    ctx.logger?.info?.('ai-review: ai_review_resolve registered')
+    return () => dispose?.()
+  }, 'ai-review: resolve tool')
+}

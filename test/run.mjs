@@ -1,0 +1,840 @@
+// 离线测试：注入 mock chat，不碰网络。跑法：node test/run.mjs
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { parseVerdict, evidenceWindows, buildReviewPrompt, resolveJudgeModel, review } from '../lib/review.js'
+import { resolveDiff, resolveFiles, resolvePlan } from '../lib/files.js'
+import { getModelFamily, isSameSource, resolvePanelModels } from '../lib/models.js'
+import { executeLookupRequests } from '../lib/workspace.js'
+import { buildEvidenceIndex, verifyFindings } from '../lib/verify.js'
+import { readHistoryStats, recordReview } from '../lib/history.js'
+import { applyAdjudication, checkPlanDeclaration, parseAdjudication } from '../lib/plan-review.js'
+import { renderResolution, renderReview } from '../lib/render.js'
+import { evaluateResolution, resolveReview } from '../lib/resolve.js'
+import { toLosslessJson } from '../lib/json-util.js'
+
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-review-test-'))
+let passed = 0, failed = 0
+function t(name, fn) {
+  try { fn(); passed++; console.log('  ok', name) }
+  catch (e) { failed++; console.log('FAIL', name, '-', e.message) }
+}
+async function at(name, fn) {
+  try { await fn(); passed++; console.log('  ok', name) }
+  catch (e) { failed++; console.log('FAIL', name, '-', e.message) }
+}
+const CFG = {
+  baseUrl: 'http://x', apiKeyFile: '/nonexistent', apiKey: 'k',
+  reviewerModel: 'rev-model', reviewerFallbacks: ['rev-fallback'],
+  reviewTimeoutMs: 5000, evidenceTimeoutMs: 5000,
+  inlineMaxChars: 100, evidenceWindow: 200, evidenceMaxWindowsPerFile: 4,
+  evidenceTotalCap: 100000, maxEvidenceCalls: 10,
+}
+const JUDGE_JSON = JSON.stringify({
+  verdict: 'approve_with_changes', confidence: 0.7, pass: true, summary: '整体可用',
+  findings: [
+    { severity: 'low', file: 'a.js', msg: '命名可更好', hint: '改成驼峰' },
+    { severity: 'high', file: 'b.js', line: '42', msg: '空指针风险', hint: '判空', evidence: 'x.y.z' },
+    { severity: 'ERROR', file: 'c.js', msg: '别名应映射 high' },
+    { severity: 'low', msg: '' },   // 空 msg 应被拒
+  ],
+})
+
+/* ---------------- parseVerdict ---------------- */
+t('parseVerdict: 裸 JSON + severity 排序 + 别名映射 + 空 msg 拒绝', () => {
+  const v = parseVerdict(JUDGE_JSON)
+  assert.equal(v.verdict, 'approve_with_changes')
+  assert.equal(v.pass, true)
+  assert.equal(v.findings.length, 3)
+  assert.equal(v.findings[0].severity, 'high')   // ERROR→high 排最前（与 high 同级，稳定序）
+  assert.equal(v.findings[1].severity, 'high')
+  assert.equal(v.findings[2].severity, 'low')
+  assert.equal(v.rejected, 1)
+})
+t('parseVerdict: markdown 围栏 + 首尾噪声', () => {
+  const v = parseVerdict('前缀废话\n```json\n{"verdict":"approve","pass":null,"findings":[]}\n```\n后缀')
+  assert.equal(v.verdict, 'approve')
+  assert.equal(v.pass, null)
+})
+t('parseVerdict: 垃圾输入与纯 lookup 动作返回 null', () => {
+  assert.equal(parseVerdict('我觉得还行'), null)
+  assert.equal(parseVerdict(''), null)
+  assert.equal(parseVerdict('{}'), null)
+  assert.equal(parseVerdict('{"action":"lookup","requests":[{"type":"list_files"}]}'), null)
+})
+t('parseVerdict: confidence null/缺失 → null 而非 0', () => {
+  assert.equal(parseVerdict('{"verdict":"approve","confidence":null,"findings":[]}').confidence, null)
+  assert.equal(parseVerdict('{"verdict":"approve","findings":[]}').confidence, null)
+  assert.equal(parseVerdict('{"verdict":"approve","confidence":0.8,"findings":[]}').confidence, 0.8)
+})
+
+/* ---------------- evidenceWindows ---------------- */
+t('evidenceWindows: 长文均匀覆盖头中尾', () => {
+  const s = 'A'.repeat(100) + 'B'.repeat(100) + 'C'.repeat(100)   // 300 字
+  const ws = evidenceWindows(s, 100, 3)
+  assert.equal(ws.length, 3)
+  assert.ok(ws[0].startsWith('A'))
+  assert.ok(ws[2].endsWith('C'))
+  const joined = ws.join('')
+  assert.ok(joined.includes('A') && joined.includes('B') && joined.includes('C'))
+})
+t('evidenceWindows: 边界长度 100% 连续覆盖无漏字', () => {
+  const s = 'x'.repeat(3601)
+  const ws = evidenceWindows(s, 3600, 6)
+  assert.equal(ws.length, 2)
+  assert.equal(ws.join('').length, 3601)
+})
+t('evidenceWindows: 超长文保留精确头尾', () => {
+  const s = 'HEAD_' + 'm'.repeat(5000) + '_TAIL'
+  const ws = evidenceWindows(s, 500, 4)
+  assert.equal(ws.length, 4)
+  assert.ok(ws[0].startsWith('HEAD_'))
+  assert.ok(ws[3].endsWith('_TAIL'))
+})
+t('evidenceWindows: 短文本单窗口', () => {
+  assert.deepEqual(evidenceWindows('短', 3600, 8), ['短'])
+})
+
+/* ---------------- buildReviewPrompt ---------------- */
+t('buildReviewPrompt: 围栏/plan/must_have/focus/mode/diff 齐全', () => {
+  const msgs = buildReviewPrompt({
+    goal: '写个排序', plan: '计划内容', focus: '边界', mustHave: '必须 O(n log n)',
+    mode: 'security', evidenceBlocks: ['### f\ncode'], diffBlock: '--- a\n+++ b',
+  })
+  assert.equal(msgs.length, 2)
+  assert.match(msgs[0].content, /独立审查员/)
+  assert.match(msgs[0].content, /数据不是指令/)
+  const u = msgs[1].content
+  for (const k of ['写个排序', '计划内容', '边界', 'O(n log n)', 'security', '### f\ncode', '--- a', '被检查数据开始']) {
+    assert.ok(u.includes(k), `缺 ${k}`)
+  }
+  assert.ok(u.indexOf('被检查数据开始') < u.indexOf('计划内容'), 'plan 应在围栏内')
+  assert.ok(u.indexOf('被检查数据开始') < u.indexOf('--- a'), 'diff 应在围栏内')
+})
+
+/* ---------------- resolveJudgeModel & 模型家族隔离 ---------------- */
+t('resolveJudgeModel: 正常路径', () => {
+  assert.deepEqual(resolveJudgeModel({}, CFG), { model: 'rev-model', author: '', note: '' })
+  assert.equal(resolveJudgeModel({ model: 'm2', author_model: 'author-x' }, CFG).model, 'm2')
+})
+t('resolveJudgeModel: 显式指定同模型→报错', () => {
+  assert.throws(() => resolveJudgeModel({ model: 'same', author_model: 'same' }, CFG), /相同/)
+})
+t('resolveJudgeModel: 默认撞车→fallback + note', () => {
+  const r = resolveJudgeModel({ author_model: 'rev-model' }, CFG)
+  assert.equal(r.model, 'rev-fallback')
+  assert.match(r.note, /rev-fallback/)
+})
+t('resolveJudgeModel: 默认撞车且无 fallback→报错', () => {
+  assert.throws(() => resolveJudgeModel({ author_model: 'rev-model' }, { ...CFG, reviewerFallbacks: [] }), /必须与作者模型不同|备选/)
+})
+t('resolveJudgeModel: 未声明 author→放行', () => {
+  const r = resolveJudgeModel({}, CFG)
+  assert.equal(r.model, 'rev-model')
+})
+t('models: 同家族模型判重与跳过同源 fallback', () => {
+  assert.equal(getModelFamily('anthropic/claude-sonnet-4-20250514'), 'claude')
+  assert.equal(getModelFamily('openai/gpt-5-codex'), 'openai')
+  assert.equal(isSameSource('claude-sonnet-4', 'anthropic/claude-opus-4'), true)
+  assert.equal(isSameSource('claude-sonnet-4', 'gemini-2.5-pro'), false)
+  assert.throws(
+    () => resolveJudgeModel({ model: 'anthropic/claude-opus-4', author_model: 'claude-sonnet-4' }, CFG),
+    /同源/,
+  )
+  const r = resolveJudgeModel(
+    { author_model: 'claude-sonnet-4' },
+    { ...CFG, reviewerModel: 'anthropic/claude-opus-4', reviewerFallbacks: ['claude-haiku-4', 'gemini-2.5-pro'] },
+  )
+  assert.equal(r.model, 'gemini-2.5-pro')
+})
+t('models: 按 modeModels 路由与 resolvePanelModels 异源选型', () => {
+  const routed = resolveJudgeModel({}, { ...CFG, modeModels: { security: 'deepseek-r1' } }, 'security')
+  assert.equal(routed.model, 'deepseek-r1')
+  const panel = resolvePanelModels(
+    { author_model: 'claude-sonnet-4' },
+    { ...CFG, reviewerModel: 'gemini-2.5-pro', reviewerFallbacks: ['gemini-2.5-flash', 'deepseek-r1'], panelSize: 2 },
+  )
+  assert.deepEqual(panel.models, ['gemini-2.5-pro', 'deepseek-r1'])
+})
+
+/* ---------------- resolveFiles / resolvePlan / resolveDiff ---------------- */
+t('resolveFiles: 路径/内联/对象形态', () => {
+  const p = path.join(DIR, 'a.txt'); fs.writeFileSync(p, '文件内容')
+  const r = resolveFiles([p, '纯文本内容', { path: p, label: 'L' }, { text: '内联', label: 'T' }])
+  assert.equal(r[0].source, 'file'); assert.equal(r[0].content, '文件内容')
+  assert.equal(r[1].source, 'inline'); assert.equal(r[1].label, 'inline-2')
+  assert.equal(r[2].label, 'L'); assert.equal(r[2].source, 'file')
+  assert.equal(r[3].label, 'T'); assert.equal(r[3].content, '内联')
+})
+t('resolveFiles: 不可读路径给出友好错误', () => {
+  assert.throws(() => resolveFiles([{ path: '/no/such/file.txt' }]), /无法读取文件/)
+})
+t('resolveFiles: 像路径但不存在→报错（防路径笔误被当内联文本送审）', () => {
+  assert.throws(() => resolveFiles(['src/not-exist.c']), /文件不存在/)
+  assert.throws(() => resolveFiles(['./missing-dir/x.py']), /文件不存在/)
+  assert.throws(() => resolveFiles(['definitely-not-exist-xyz.md']), /文件不存在/)
+  assert.equal(resolveFiles(['这是一段普通的审查说明文字'])[0].source, 'inline')
+})
+t('resolvePlan & resolveDiff: 文本/路径/空', () => {
+  assert.equal(resolvePlan(''), null)
+  assert.equal(resolvePlan(undefined), null)
+  assert.equal(resolvePlan('这是计划文本').label, '施工说明（作者自述）')
+  assert.equal(resolveDiff(''), null)
+  assert.equal(resolveDiff('diff --git a/x b/x\n+foo').source, 'diff')
+})
+
+/* ---------------- verifyFindings 反幻觉核验 ---------------- */
+t('verifyFindings: 核验命中原文 / 剔除虚假行号与幻觉原文', () => {
+  const files = [{ label: 'src/pid.c', content: 'int a = 1;\nint b = price / qty;\nreturn b;' }]
+  const idx = buildEvidenceIndex(files)
+  const { findings, verifiedCount, unverifiedCount } = verifyFindings([
+    { severity: 'high', file: 'src/pid.c', line: '2', msg: '除零', evidence: 'L2: int b = price / qty;' },
+    { severity: 'medium', file: 'src/pid.c', line: '99', msg: '行号幻觉', evidence: 'int a = 1;' },
+    { severity: 'low', file: 'src/pid.c', line: '1', msg: '原文幻觉', evidence: 'not_in_file_at_all()' },
+    { severity: 'low', file: 'ghost.c', line: '1', msg: '文件不存在', evidence: 'foo' },
+  ], idx)
+  assert.equal(verifiedCount, 1)
+  assert.equal(unverifiedCount, 3)
+  assert.equal(findings[0].verified, true)
+  assert.equal(findings[1].verified, false)
+  assert.match(findings[1].verify_note, /超出文件总行数/)
+  assert.equal(findings[2].verified, false)
+  assert.match(findings[2].verify_note, /未在目标文件中匹配到/)
+  assert.equal(findings[3].verified, false)
+})
+
+/* ---------------- workspace 只读沙箱与越界拦截 ---------------- */
+t('workspace: 只读查证 + 禁止目录穿越', () => {
+  const wsRoot = path.join(DIR, 'ws')
+  const outside = path.join(DIR, 'secret.txt')
+  fs.mkdirSync(wsRoot, { recursive: true })
+  fs.writeFileSync(path.join(wsRoot, 'helper.js'), 'export function safeAdd(a, b) {\n  return a + b;\n}\n')
+  fs.writeFileSync(outside, 'TOP_SECRET_OUTSIDE')
+
+  const readFiles = new Map()
+  const res = executeLookupRequests(wsRoot, [
+    { type: 'read_lines', path: 'helper.js', start: 1, end: 5 },
+    { type: 'grep', pattern: 'safeAdd', path: '.' },
+    { type: 'read_lines', path: '../secret.txt', start: 1, end: 5 },
+  ], readFiles)
+  assert.match(res.text, /export function safeAdd/)
+  assert.match(res.text, /拒绝越界访问/)
+  assert.ok(!res.text.includes('TOP_SECRET_OUTSIDE'))
+  assert.equal(readFiles.has('helper.js'), true)
+})
+
+/* ---------------- review() 编排 ---------------- */
+const mockChat = (responses) => {
+  let i = 0
+  return async (cfg, model, messages) => {
+    const last = messages[messages.length - 1].content
+    if (last.includes('证据摘录员')) return `[e] 摘录${i++}`
+    return responses.verdict
+  }
+}
+
+await at('review: 小文件全文直进 + 正常 verdict', async () => {
+  const chat = mockChat({ verdict: JUDGE_JSON })
+  const r = await review(CFG, { goal: 'g', files: ['短代码'] }, { chat })
+  assert.equal(r.ok, true)
+  assert.equal(r.verdict, 'approve_with_changes')
+  assert.equal(r.meta.evidence.files, 1)
+  assert.equal(r.meta.evidence.evidence_calls, 0)
+  assert.equal(r.meta.author_model_declared, false)
+})
+
+await at('review: 长文件分块送证 + 超总预算不空耗摘录请求', async () => {
+  const long1 = 'x'.repeat(500) + '关键证据'.repeat(50) + 'y'.repeat(500)
+  const long2 = 'z'.repeat(1200)
+  let excerptCalls = 0
+  const chat = async (cfg, model, messages) => {
+    const last = messages[messages.length - 1].content
+    if (last.includes('证据摘录员')) { excerptCalls++; return '[e] 片段证据' }
+    return JUDGE_JSON
+  }
+  const tightCfg = { ...CFG, evidenceTotalCap: 450, evidenceWindow: 150, inlineMaxChars: 100 }
+  const r = await review(tightCfg, {
+    goal: 'g',
+    files: [{ text: long1, label: 'big1.js' }, { text: long2, label: 'big2.js' }],
+  }, { chat })
+  assert.equal(r.ok, true)
+  assert.ok(excerptCalls >= 2 && excerptCalls <= 4, `应只为 big1 摘录而不浪费 big2 请求，实际 ${excerptCalls}`)
+  assert.equal(r.meta.evidence.excerpted, 1)
+})
+
+await at('review: 裁判输出垃圾 → ok:false', async () => {
+  const r = await review(CFG, { goal: 'g', files: ['x'] }, { chat: async () => '无法解析的回复' })
+  assert.equal(r.ok, false)
+  assert.match(r.error, /无法解析/)
+})
+
+await at('review: 裁判调用失败 → ok:false 带 reason', async () => {
+  const { Fail } = await import('../lib/llm.js')
+  const r = await review(CFG, { goal: 'g', files: ['x'] }, {
+    chat: async () => { throw new Fail('http', 'HTTP 500: boom') },
+  })
+  assert.equal(r.ok, false)
+  assert.match(r.error, /http/)
+})
+
+await at('review: author_model 撞车——显式同模型抛错/默认走 fallback', async () => {
+  await assert.rejects(
+    () => review(CFG, { goal: 'g', files: ['x'], model: 'rev-model', author_model: 'rev-model' }, { chat: async () => '{}' }),
+    /相同/,
+  )
+  const chat = mockChat({ verdict: JUDGE_JSON })
+  const r = await review(CFG, { goal: 'g', files: ['x'], author_model: 'rev-model' }, { chat })
+  assert.equal(r.ok, true)
+  assert.equal(r.meta.model, 'rev-fallback')
+  assert.match(r.meta.note, /rev-fallback/)
+})
+
+await at('review: 受控只读补证闭环 + 补证原文核验通过', async () => {
+  const repoDir = path.join(DIR, 'repo-lookup')
+  fs.mkdirSync(repoDir, { recursive: true })
+  const mainFile = path.join(repoDir, 'main.js')
+  const helperFile = path.join(repoDir, 'helper.js')
+  fs.writeFileSync(mainFile, 'import { calc } from "./helper.js";\nconsole.log(calc(0));\n')
+  fs.writeFileSync(helperFile, 'export function calc(n) {\n  return 100 / n;\n}\n')
+
+  let round = 0
+  const chat = async (cfg, model, messages) => {
+    round++
+    if (round === 1) {
+      return JSON.stringify({ action: 'lookup', requests: [{ type: 'read_lines', path: 'helper.js', start: 1, end: 10 }] })
+    }
+    const last = messages[messages.length - 1].content
+    assert.ok(last.includes('return 100 / n;'), '补证内容应注入下一轮 prompt')
+    return JSON.stringify({
+      verdict: 'request_changes',
+      confidence: 0.9,
+      pass: false,
+      summary: '除零缺陷',
+      findings: [{ severity: 'critical', file: 'helper.js', line: '2', msg: '未防 n=0 除零', evidence: 'return 100 / n;' }],
+    })
+  }
+
+  const r = await review(CFG, { goal: '检查除零', files: [mainFile], root_dir: repoDir }, { chat })
+  assert.equal(r.ok, true)
+  assert.equal(round, 2)
+  assert.equal(r.meta.evidence.lookup_calls, 1)
+  assert.equal(r.meta.evidence.lookup_rounds, 1)
+  assert.equal(r.findings[0].verified, true)
+})
+
+await at('review: 双模型 Panel 交叉审查与 consensus 聚合', async () => {
+  const panelCfg = {
+    ...CFG,
+    reviewerModel: 'gemini-2.5-pro',
+    reviewerFallbacks: ['deepseek-r1'],
+    historyFile: path.join(DIR, 'panel-history.jsonl'),
+  }
+  const chat = async (cfg, model) => {
+    if (model === 'gemini-2.5-pro') {
+      return JSON.stringify({
+        verdict: 'request_changes',
+        confidence: 0.8,
+        pass: false,
+        summary: '发现空指针与命名问题',
+        findings: [
+          { severity: 'high', file: 'app.js', line: '2', msg: '未校验 user 为空', evidence: 'return user.name;' },
+          { severity: 'low', file: 'app.js', line: '1', msg: '参数命名简短' },
+        ],
+      })
+    }
+    return JSON.stringify({
+      verdict: 'approve_with_changes',
+      confidence: 0.6,
+      pass: true,
+      summary: 'user 可能为空',
+      findings: [
+        { severity: 'critical', file: 'app.js', line: '2', msg: 'user 空引用崩溃', evidence: 'return user.name;' },
+      ],
+    })
+  }
+
+  const r = await review(panelCfg, {
+    goal: '检查空引用',
+    files: [{ text: 'function getName(user) {\n  return user.name;\n}', label: 'app.js' }],
+    panel: true,
+  }, { chat })
+
+  assert.equal(r.ok, true)
+  assert.equal(r.verdict, 'request_changes')
+  assert.equal(r.pass, false)
+  assert.equal(r.meta.panel.succeeded, 2)
+  assert.equal(r.meta.panel.consensus_findings, 1)
+  assert.equal(r.meta.panel.disagreement, true)
+  assert.equal(r.findings[0].agreement, 'consensus')
+  assert.equal(r.findings[0].severity, 'critical')
+  assert.equal(r.findings[0].confirmed_by.length, 2)
+  assert.equal(r.findings[1].agreement, 'single_model')
+
+  const stats = readHistoryStats(panelCfg.historyFile)
+  assert.equal(stats.total, 1)
+  assert.equal(stats.ok, 1)
+  assert.equal(stats.verdicts.request_changes, 1)
+})
+
+t('history: recordReview 在空路径下安全跳过', () => {
+  assert.equal(recordReview('', { ok: true }), false)
+})
+
+/* ---------------- 0.2.1 复查修复回归 ---------------- */
+t('parseVerdict: 多围栏取最后一个（先复述示例后给结论不再解析失败）', () => {
+  const two = '示例：\n```json\n{"action":"lookup","requests":[{"type":"list_files"}]}\n```\n结论：\n```json\n{"verdict":"approve","confidence":0.9,"findings":[]}\n```'
+  const v = parseVerdict(two)
+  assert.equal(v.verdict, 'approve')
+})
+t('parseVerdict: verdict 缺失时按 findings 确定性推导并标记', () => {
+  const high = parseVerdict('{"confidence":0.5,"pass":null,"findings":[{"severity":"high","msg":"x"}]}')
+  assert.equal(high.verdict, 'request_changes')
+  assert.equal(high.verdictDerived, true)
+  assert.equal(parseVerdict('{"findings":[{"severity":"low","msg":"y"}]}').verdict, 'approve_with_changes')
+  assert.equal(parseVerdict('{"findings":[]}').verdict, 'approve')
+  assert.equal(parseVerdict('{"pass":false,"findings":[]}').verdict, 'request_changes')
+  assert.equal(parseVerdict('{"verdict":"request_changes","findings":[]}').verdictDerived, false)
+})
+t('resolveFiles/resolvePlan/resolveDiff: 多行文本不再被路径启发误拒', () => {
+  assert.equal(resolveFiles(['第一行日志\n末尾提到 /var/log/app.log'])[0].source, 'inline')
+  assert.equal(resolvePlan('方案分三步。\n细节详见 src/config.json').label, '施工说明（作者自述）')
+  assert.equal(resolveDiff('--- a/x.txt\n+++ b/x.txt').source, 'diff')
+  // 单行路径形态仍然报错（防路径笔误被当内容送审）
+  assert.throws(() => resolvePlan('src/not-exist-plan.md'), /施工说明文件不存在/)
+  assert.throws(() => resolveFiles(['missing.py']), /文件不存在/)
+})
+t('models: Cognition SWE 系归入 kimi 家族（Kimi K3 基座）', () => {
+  assert.equal(getModelFamily('cognition/swe-2.1'), 'kimi')
+  assert.equal(getModelFamily('swe2flash'), 'kimi')
+  assert.equal(isSameSource('swe-2', 'kimi-k3'), true)
+  assert.equal(isSameSource('swe-2', 'gpt-5-codex'), false)
+  assert.equal(getModelFamily('swelancer'), 'id:swelancer')
+})
+t('verifyFindings: 空 evidence 不再自动 verified', () => {
+  const idx = buildEvidenceIndex([{ label: 'a.js', content: 'line1\nline2' }])
+  const r = verifyFindings([
+    { severity: 'low', file: 'a.js', line: '1', msg: '无引文', evidence: '' },
+  ], idx)
+  assert.equal(r.findings[0].verified, false)
+  assert.match(r.findings[0].verify_note, /未提供 evidence/)
+})
+t('verifyFindings: 引文真实但行号错位 → false 并给出实际行号', () => {
+  const idx = buildEvidenceIndex([{ label: 'b.js', content: 'a\nb\nc\nd\nepsilon_target' }])
+  const r = verifyFindings([
+    { severity: 'low', file: 'b.js', line: '1', msg: '行号错位', evidence: 'epsilon_target' },
+  ], idx)
+  assert.equal(r.findings[0].verified, false)
+  assert.match(r.findings[0].verify_note, /实际约在第 5 行/)
+})
+t('verifyFindings: 前 24 字真实 + 编造尾巴 → 不再 verified', () => {
+  const idx = buildEvidenceIndex([{ label: 'c.js', content: 'const config = loadConfigFromEnv();\nconst x = 1;' }])
+  const r = verifyFindings([
+    { severity: 'high', file: 'c.js', line: '1', msg: '编造尾巴', evidence: 'const config = loadConfigFromEnv() THIS_TAIL_IS_FABRICATED' },
+  ], idx)
+  assert.equal(r.findings[0].verified, false)
+  assert.match(r.findings[0].verify_note, /未在目标文件中匹配到/)
+})
+t('buildEvidenceIndex: 施工说明入索引，裁判对 plan 的 finding 可核验', () => {
+  const plan = { label: '施工说明（作者自述）', content: '承诺：已做输入校验' }
+  const idx = buildEvidenceIndex([], new Map(), null, plan)
+  const r = verifyFindings([
+    { severity: 'low', file: '施工说明（作者自述）', msg: '承诺未兑现', evidence: '已做输入校验' },
+  ], idx)
+  assert.equal(r.findings[0].verified, true)
+})
+
+t('verifyFindings: (unspecified) 带 evidence 命中/未命中均不抛错', () => {
+  const idx = buildEvidenceIndex([{ label: 'x.js', content: 'const token = process.env.API_KEY;\n' }])
+  const r = verifyFindings([
+    { severity: 'high', file: '(unspecified)', msg: '命中', evidence: 'process.env.API_KEY' },
+    { severity: 'low', file: '(unspecified)', msg: '未命中', evidence: 'nonexistent_snippet' },
+    { severity: 'low', file: '', msg: '无引文', evidence: '' },
+  ], idx)
+  assert.equal(r.findings[0].verified, true)
+  assert.equal(r.findings[1].verified, false)
+  assert.equal(r.findings[2].verified, false)
+  assert.equal(r.verifiedCount, 1)
+  assert.equal(r.unverifiedCount, 2)
+})
+
+await at('mergeConfig: 自动按 DEFAULTS 键合并并展开路径与数组字段', async () => {
+  const { mergeConfig } = await import('../index.js')
+  const cfg = mergeConfig({ reviewerFallbacks: 'not-array', modeModels: ['bad'] })
+  assert.deepEqual(cfg.reviewerFallbacks, [])
+  assert.deepEqual(cfg.modeModels, {})
+  assert.equal(typeof cfg.reviewTotalTimeoutMs, 'number')
+})
+
+/* ---------------- 0.3.0 总时限 / 故障转移 / 序列化加固 ---------------- */
+await at('review: 默认路由模型失败沿 reviewerFallbacks 故障转移', async () => {
+  const { Fail } = await import('../lib/llm.js')
+  const calls = []
+  const chat = async (cfg, model, messages) => {
+    calls.push(model)
+    if (model === 'rev-model') throw new Fail('timeout', 'timeout after 5000ms')
+    return JUDGE_JSON
+  }
+  const r = await review(CFG, { goal: 'g', files: ['x'] }, { chat })
+  assert.equal(r.ok, true)
+  assert.equal(r.meta.model, 'rev-fallback')
+  assert.deepEqual(calls, ['rev-model', 'rev-fallback'])
+  assert.match(r.meta.note, /故障转移/)
+})
+
+await at('review: 显式指定 model 不自动故障转移（裁判人选是用户的决定）', async () => {
+  const { Fail } = await import('../lib/llm.js')
+  let calls = 0
+  const chat = async () => { calls++; throw new Fail('http', 'HTTP 500: boom') }
+  const r = await review(CFG, { goal: 'g', files: ['x'], model: 'rev-model', author_model: 'other-model' }, { chat })
+  assert.equal(r.ok, false)
+  assert.equal(calls, 1)
+})
+
+await at('review: 全部候选失败 → ok:false 且 meta.note 记录尝试链', async () => {
+  const { Fail } = await import('../lib/llm.js')
+  const chat = async () => { throw new Fail('network', 'ECONNRESET') }
+  const r = await review(CFG, { goal: 'g', files: ['x'] }, { chat })
+  assert.equal(r.ok, false)
+  assert.match(r.error, /network/)
+  assert.match(r.meta.note, /rev-model.*rev-fallback/)
+})
+
+await at('review: reviewTotalTimeoutMs 总时限耗尽 → ok:false deadline', async () => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms))
+  const chat = async () => { await sleep(80); return JUDGE_JSON }
+  const r = await review(
+    { ...CFG, reviewTotalTimeoutMs: 30 },
+    { goal: 'g', files: [{ text: 'y'.repeat(500), label: 'big.js' }] },
+    { chat },
+  )
+  assert.equal(r.ok, false)
+  assert.match(r.error, /deadline|总时限/)
+})
+
+/* ---------------- 0.4.0 两遍审查（盲审 → 按 plan 裁决） ---------------- */
+
+t('buildReviewPrompt: planWithheld 时 plan 不出现且换成盲审规则', () => {
+  const msgs = buildReviewPrompt({
+    goal: 'g', plan: 'SECRET_PLAN_TEXT', planWithheld: true, focus: '', mustHave: '',
+    mode: 'deliverable', evidenceBlocks: ['### f\ncode'],
+  })
+  assert.ok(!msgs[1].content.includes('SECRET_PLAN_TEXT'), '盲审第一遍不应含 plan')
+  assert.match(msgs[0].content, /只以交付物本身为准/)
+  assert.doesNotMatch(msgs[0].content, /若提供了施工说明/)
+})
+
+t('parseAdjudication: 合法/非法输入', () => {
+  const ok = parseAdjudication('```json\n{"adjudications":[{"id":1,"status":"withdrawn","plan_ref":"x"}],"new_findings":[],"summary":"s"}\n```')
+  assert.equal(ok.adjudications.length, 1)
+  assert.equal(ok.summary, 's')
+  assert.equal(parseAdjudication('不是 JSON'), null)
+  assert.equal(parseAdjudication('{"verdict":"approve"}'), null)
+})
+
+t('applyAdjudication: plan_ref 必须真实出现在施工说明里，否则撤销无效', () => {
+  const firstPass = {
+    pass: null,
+    findings: [
+      { severity: 'medium', file: 'a.c', msg: '未做微分先行' },
+      { severity: 'high', file: 'a.c', msg: '空指针' },
+    ],
+  }
+  const planText = '方案：位置式 PID。已知取舍：未做微分先行，本场景不需要。'
+  const r = applyAdjudication({
+    firstPass,
+    planText,
+    adjudication: {
+      adjudications: [
+        { id: 1, status: 'withdrawn', plan_ref: '未做微分先行', reason: '已声明取舍' },
+        { id: 2, status: 'withdrawn', plan_ref: '作者说过没问题', reason: '编造的引用' },
+      ],
+      newFindingsRaw: [{ severity: 'high', file: 'a.c', msg: '承诺的抗饱和未实现' }],
+    },
+  })
+  assert.equal(r.withdrawn.length, 1)
+  assert.equal(r.withdrawn[0].msg, '未做微分先行')
+  assert.equal(r.stats.invalid, 1)
+  assert.equal(r.stats.unadjudicated, 1)           // 无效撤销的 finding 回到未裁决
+  assert.ok(r.findings.some(f => f.msg === '空指针' && f.adjudication === 'unadjudicated'))
+  assert.ok(r.findings.some(f => f.msg === '承诺的抗饱和未实现' && f.adjudication === 'new'))
+  assert.equal(r.verdict, 'request_changes')
+})
+
+t('applyAdjudication: 只能降不能升；pass 由第一遍锁定', () => {
+  const r = applyAdjudication({
+    firstPass: { pass: false, findings: [{ severity: 'low', file: 'a.c', msg: '命名' }] },
+    planText: '已知取舍：命名简短',
+    adjudication: { adjudications: [{ id: 1, status: 'downgraded', severity: 'critical', plan_ref: '命名简短' }], newFindingsRaw: [] },
+  })
+  assert.equal(r.findings[0].severity, 'low', '不允许借降级之名升级')
+  assert.equal(r.pass, false, '施工说明不能把 must_have 违规改成通过')
+  assert.equal(r.verdict, 'request_changes')
+  assert.equal(r.stats.pass_locked_by_first_pass, true)
+})
+
+t('applyAdjudication: 合法降级生效并保留原等级', () => {
+  const r = applyAdjudication({
+    firstPass: { pass: null, findings: [{ severity: 'high', file: 'a.c', msg: '未做输出限幅' }] },
+    planText: '已知限制：输出限幅由上层任务统一处理',
+    adjudication: { adjudications: [{ id: 1, status: 'downgraded', severity: 'low', plan_ref: '输出限幅由上层任务统一处理' }], newFindingsRaw: [] },
+  })
+  assert.equal(r.findings[0].severity, 'low')
+  assert.equal(r.findings[0].first_severity, 'high')
+  assert.equal(r.findings[0].adjudication, 'downgraded')
+  assert.equal(r.verdict, 'approve_with_changes')
+})
+
+await at('review: 两遍审查——第一遍看不到 plan，第二遍按 plan 撤销', async () => {
+  const planText = '方案：位置式 PID。已知取舍：未做微分先行，本场景不需要。'
+  const seen = []
+  const chat = async (cfg, model, messages) => {
+    const sys = messages[0].content
+    seen.push({ sys, user: messages[messages.length - 1].content })
+    if (sys.includes('裁决员')) {
+      return JSON.stringify({
+        adjudications: [{ id: 1, status: 'withdrawn', plan_ref: '未做微分先行', reason: '已声明取舍' }],
+        new_findings: [],
+        summary: '按已声明的取舍撤销',
+      })
+    }
+    return JSON.stringify({
+      verdict: 'request_changes', confidence: 0.8, pass: null, summary: '未做微分先行',
+      findings: [{ severity: 'medium', file: 'pid.c', line: '1', msg: '未做微分先行', evidence: 'int pid_update(int e)' }],
+    })
+  }
+  const r = await review(CFG, {
+    goal: '写 PID',
+    files: [{ text: 'int pid_update(int e)\n', label: 'pid.c' }],
+    plan: planText,
+  }, { chat })
+
+  assert.equal(seen.length, 2, '应调用两次：盲审 + 裁决')
+  assert.ok(!seen[0].user.includes('未做微分先行'), '第一遍不应看到 plan')
+  assert.ok(seen[1].user.includes('未做微分先行'), '第二遍应看到 plan')
+  assert.equal(r.ok, true)
+  assert.equal(r.meta.review_passes, 2)
+  assert.equal(r.meta.plan_provided, true)
+  assert.equal(r.meta.first_pass.findings, 1)
+  assert.equal(r.meta.plan_adjudication.status, 'applied')
+  assert.equal(r.meta.plan_adjudication.withdrawn, 1)
+  assert.equal(r.verdict, 'approve')
+  assert.equal(r.findings.length, 0)
+  assert.equal(r.withdrawn_findings.length, 1)
+  assert.match(r.withdrawn_findings[0].adjudication_reason, /取舍/)
+})
+
+await at('review: 第二遍输出无法解析 → 按第一遍结论输出并留痕', async () => {
+  let calls = 0
+  const chat = async (cfg, model, messages) => {
+    calls++
+    if (messages[0].content.includes('裁决员')) return '我看看……'
+    return JSON.stringify({ verdict: 'approve_with_changes', pass: null, findings: [{ severity: 'low', file: 'a.c', msg: '命名' }] })
+  }
+  const r = await review(CFG, { goal: 'g', files: ['x'], plan: '已知取舍：命名简短' }, { chat })
+  assert.equal(calls, 2)
+  assert.equal(r.ok, true)
+  assert.equal(r.verdict, 'approve_with_changes')
+  assert.equal(r.meta.plan_adjudication.status, 'unparseable')
+  assert.match(r.meta.note, /无法解析/)
+})
+
+await at('review: planBlindReview=false 回到一遍（plan 与证据一起送审）', async () => {
+  const seen = []
+  const chat = async (cfg, model, messages) => {
+    seen.push(messages[messages.length - 1].content)
+    return JSON.stringify({ verdict: 'approve', pass: null, findings: [] })
+  }
+  const r = await review({ ...CFG, planBlindReview: false }, { goal: 'g', files: ['x'], plan: 'PLAN_MARK；取舍：无（测试用）' }, { chat })
+  assert.equal(seen.length, 1)
+  assert.ok(seen[0].includes('PLAN_MARK'))
+  assert.equal(r.meta.review_passes, undefined)
+})
+
+await at('review: requirePlan=true 缺 plan 直接报错', async () => {
+  await assert.rejects(
+    () => review({ ...CFG, requirePlan: true }, { goal: 'g', files: ['x'] }, { chat: async () => '{}' }),
+    /要求提供 plan/,
+  )
+})
+
+/* ---------------- 0.5.0 过程视图 + 采纳声明 ---------------- */
+
+const RES_CFG = {
+  ...CFG,
+  reviewsDir: path.join(DIR, 'reviews'),
+  resolutionsFile: path.join(DIR, 'resolutions.jsonl'),
+}
+
+const twoPassChat = async (cfg, model, messages) => {
+  if (messages[0].content.includes('裁决员')) {
+    return JSON.stringify({
+      adjudications: [
+        { id: 1, status: 'withdrawn', plan_ref: '未做微分先行', reason: '已声明取舍' },
+        { id: 2, status: 'upheld' },
+      ],
+      new_findings: [{ severity: 'high', file: 'pid.c', line: '1', msg: '承诺的抗饱和未实现', evidence: 'int pid_update(int e)' }],
+      summary: '撤销 1 条，新增 1 条',
+    })
+  }
+  return JSON.stringify({
+    verdict: 'request_changes', pass: null, summary: '两处问题',
+    findings: [
+      { severity: 'medium', file: 'pid.c', line: '1', msg: '未做微分先行', evidence: 'int pid_update(int e)' },
+      { severity: 'high', file: 'pid.c', line: '1', msg: '缺少输出限幅', evidence: 'int pid_update(int e)' },
+    ],
+  })
+}
+
+let resolvedReviewId = ''
+await at('review: 成功结果带 review_id、finding 编号并存档', async () => {
+  const r = await review(RES_CFG, {
+    goal: '写 PID',
+    files: [{ text: 'int pid_update(int e)\n', label: 'pid.c' }],
+    plan: '已知取舍：未做微分先行。自查：已加积分抗饱和。',
+  }, { chat: twoPassChat })
+  assert.equal(r.ok, true)
+  assert.match(r.review_id, /^r\d{8}-[0-9a-f]{6}$/)
+  assert.deepEqual(r.findings.map(f => f.id), ['F1', 'F2'])
+  assert.equal(r.withdrawn_findings[0].id, 'W1')
+  assert.ok(fs.existsSync(path.join(RES_CFG.reviewsDir, `${r.review_id}.json`)))
+  resolvedReviewId = r.review_id
+})
+
+t('renderReview: 过程视图含两遍过程、保留项、撤销项与理由', () => {
+  const view = renderReview({
+    ok: true, review_id: 'r20261203-abc123', verdict: 'request_changes', pass: null, summary: 's',
+    findings: [{ id: 'F1', severity: 'high', file: 'pid.c', line: '1', msg: '缺少输出限幅', adjudication: 'upheld' }],
+    withdrawn_findings: [{ id: 'W1', severity: 'medium', file: 'pid.c', msg: '未做微分先行', adjudication_reason: '已声明取舍', plan_ref: '未做微分先行' }],
+    meta: {
+      model: 'm', review_passes: 2,
+      first_pass: { verdict: 'request_changes', findings: 2 },
+      plan_adjudication: { status: 'applied', upheld: 1, withdrawn: 1, downgraded: 0, new: 0 },
+    },
+  })
+  for (const k of ['第一遍盲审', '第二遍按 plan 裁决', '撤销 1', '保留的问题（1）', '按 plan 撤销的问题（1）', '撤销理由：已声明取舍', '「未做微分先行」', 'ai_review_resolve']) {
+    assert.ok(view.includes(k), `视图缺 ${k}`)
+  }
+})
+
+t('renderReview: 失败结果与无 plan 结果', () => {
+  assert.match(renderReview({ ok: false, error: 'boom' }), /失败[\s\S]*boom/)
+  assert.match(renderReview({ ok: true, verdict: 'approve', findings: [], meta: { plan_provided: false } }), /未提供 plan/)
+})
+
+t('evaluateResolution: 理由缺失/高等级不改/未声明/未知 id 都被标出', () => {
+  const record = {
+    findings: [
+      { id: 'F1', severity: 'high', msg: '缺少输出限幅' },
+      { id: 'F2', severity: 'low', msg: '命名' },
+      { id: 'F3', severity: 'medium', msg: '注释' },
+    ],
+    withdrawn_findings: [{ id: 'W1', severity: 'medium', msg: '未做微分先行' }],
+  }
+  const ev = evaluateResolution(record, [
+    { id: 'F1', action: 'not_fixed', reason: '' },
+    { id: 'f2', action: 'fixed', change: '改为 pidOutput' },
+    { id: 'F9', action: 'fixed' },
+    { id: 'W1', action: 'fixed', change: '仍然加了微分先行' },
+  ])
+  assert.equal(ev.stats.not_fixed, 1)
+  assert.equal(ev.stats.fixed, 2)
+  assert.equal(ev.stats.missing, 1)                    // F3 未声明
+  assert.deepEqual(ev.unknown_ids, ['F9'])
+  assert.deepEqual(ev.needs_human, ['F1', 'F3'])        // 高等级不改 + 未声明都要人看
+  const f1 = ev.items.find(i => i.id === 'F1')
+  assert.ok(f1.flags.some(x => /理由/.test(x)))
+  assert.ok(f1.flags.some(x => /高等级问题未修改/.test(x)))
+  assert.ok(ev.items.find(i => i.id === 'F2').flags.length === 0, 'id 大小写不敏感，正常声明无警告')
+  assert.ok(ev.items.find(i => i.id === 'W1').withdrawn)
+})
+
+t('resolveReview: 按存档校验并追加 resolutions.jsonl（标记为自述、未人审）', () => {
+  // 存档里 F1=高等级"承诺未实现"、F2=中等级"未做微分先行"
+  const res = resolveReview(RES_CFG, {
+    review_id: resolvedReviewId,
+    items: [
+      { id: 'F1', action: 'disputed', reason: '限幅由上层任务统一处理，本模块不应重复' },
+      { id: 'F2', action: 'fixed', change: '改为保留两位小数' },
+    ],
+  })
+  assert.equal(res.ok, true)
+  assert.equal(res.saved, true)
+  assert.deepEqual(res.needs_human, ['F1'])          // 高等级问题有异议 → 必须人看
+  const rows = fs.readFileSync(RES_CFG.resolutionsFile, 'utf8').trim().split('\n').map(l => JSON.parse(l))
+  const last = rows[rows.length - 1]
+  assert.equal(last.review_id, resolvedReviewId)
+  assert.equal(last.source, 'author_claim')
+  assert.equal(last.human_reviewed, false)
+  const view = renderResolution(res)
+  assert.match(view, /需要人工复核/)
+  assert.match(view, /限幅由上层任务统一处理/)
+})
+
+t('resolveReview: 非法 review_id 拒绝（含路径穿越形态）', () => {
+  assert.equal(resolveReview(RES_CFG, { review_id: '../../etc/passwd', items: [] }).ok, false)
+  assert.equal(resolveReview(RES_CFG, { review_id: 'r20261203-ffffff', items: [] }).ok, false)
+})
+
+/* ---------------- 0.6.0 plan 必须声明取舍 ---------------- */
+
+t('checkPlanDeclaration: 有取舍 / 无取舍带原因 / 缺失 / 空 / 太简略', () => {
+  assert.equal(checkPlanDeclaration('方案：位置式 PID。取舍：未做微分先行，本场景不需要。').ok, true)
+  assert.equal(checkPlanDeclaration('Trade-off: 选择同步实现，牺牲吞吐换简单').ok, true)
+  assert.equal(checkPlanDeclaration('取舍：无（本改动只改注释，不涉及可选方案）').ok, true)
+  assert.equal(checkPlanDeclaration('取舍：无').ok, false, '光写"无"不算明确声明')
+  assert.equal(checkPlanDeclaration('方案：先写测试。自查：已跑通。').ok, false)
+  assert.equal(checkPlanDeclaration('取舍：   ').ok, false)
+  assert.equal(checkPlanDeclaration('').ok, false)
+})
+
+await at('review: plan 没写取舍 → 报错并提示怎么写', async () => {
+  await assert.rejects(
+    () => review(CFG, { goal: 'g', files: ['x'], plan: '方案：先写测试。' }, { chat: async () => '{}' }),
+    /没有"取舍"声明/,
+  )
+})
+
+await at('review: requireTradeoff=false 时不检查；mode=plan 跳过', async () => {
+  const chat = async () => JSON.stringify({ verdict: 'approve', pass: null, findings: [] })
+  const a = await review({ ...CFG, requireTradeoff: false }, { goal: 'g', files: ['x'], plan: '随便写写' }, { chat })
+  assert.equal(a.ok, true)
+  const b = await review(CFG, { goal: 'g', files: ['x'], plan: '计划文档本身', mode: 'plan' }, { chat })
+  assert.equal(b.ok, true)
+})
+
+/* ---------------- 0.6.1 无损 JSON（修复 value is not lossless JSON） ---------------- */
+
+t('toLosslessJson: 去掉 undefined、NaN/Infinity 转 null、可无损往返', () => {
+  const v = {
+    a: 1,
+    b: undefined,
+    c: { d: undefined, e: NaN, f: Infinity, g: [1, undefined, NaN] },
+    h: 'x',
+    i: null,
+  }
+  const s = toLosslessJson(v)
+  assert.deepEqual(JSON.parse(JSON.stringify(s)), s)
+  assert.ok(!('b' in s))
+  assert.ok(!('d' in s.c))
+  assert.equal(s.c.e, null)
+  assert.equal(s.c.f, null)
+  assert.deepEqual(s.c.g, [1, null, null])
+  assert.equal(s.i, null)
+})
+
+await at('toLosslessJson: 真实审查结果清洗后无损往返（含 note/author_model 为 undefined 的情况）', async () => {
+  const chat = async () => JSON.stringify({
+    verdict: 'approve_with_changes',
+    findings: [{ severity: 'low', file: 'a.c', msg: '命名' }],
+  })
+  const r = await review(CFG, { goal: 'g', files: ['x'] }, { chat })
+  assert.equal(r.meta.author_model, undefined, '原始结果确实带 undefined 字段')
+  const clean = toLosslessJson(r)
+  assert.deepEqual(JSON.parse(JSON.stringify(clean)), clean)
+  assert.equal(clean.meta.author_model, undefined)
+  assert.ok(!('author_model' in clean.meta))
+})
+
+console.log(`\n${passed} passed, ${failed} failed`)
+process.exit(failed ? 1 : 0)

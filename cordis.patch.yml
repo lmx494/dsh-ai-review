@@ -1,0 +1,39 @@
+# dsh-ai-review bundle patch — 插入 Host 插件行。
+# config 会整行替换（不是合并），改字段时写全。
+# 这里只放随仓库分发的通用默认；本机差异配置（端点/模型/密钥路径）
+# 请写到 ~/.dsh/ai-review/settings.json，优先级高于这里且不进 git。
+- insert:
+    - id: ai-review
+      name: 'dsh-ai-review'
+      config:
+        enabled: true
+        # 以下均可省略走代码默认值：
+        # baseUrl/apiKeyFile 默认对准 dsh-our-free-model 内置的 openai-gateway
+        # （channel-pack，默认 127.0.0.1:8326，key 在 ~/.dsh/openai-gateway/api-key）；
+        # 也可改指向任何 OpenAI 兼容端点（含付费 API、自建网关）。
+        # baseUrl: 'http://127.0.0.1:8326/v1'
+        # apiKeyFile: '~/.dsh/openai-gateway/api-key'   # 也可用 apiKey 直接给，或环境变量 DSH_OPENAI_GATEWAY_API_KEY
+        # reviewerModel: 'qodercn/q37fmodel'            # 默认审查模型——应与常见执行模型家族错开
+        # reviewerFallbacks: []                         # 同源冲突时的异源备选池
+        # modeModels: {}                                # 按 mode 路由模型，如 { plan: '...', security: '...' }
+        # panelModels: []                               # panel: true 时的双异源并发备选池
+        # securityPanel: false                          # true 时 mode=security 自动开启双模型交叉审查
+        # panelSize: 2
+        # reviewTimeoutMs: 180000        # 单次裁判调用上限
+        # reviewTotalTimeoutMs: 600000   # 整个 review 总时限（摘录+补证+多轮裁判合计）；0=不限
+        # evidenceTimeoutMs: 120000
+        # reviewerFallbacks 也兼作故障转移池：默认路由模型 timeout/network/HTTP 等失败时自动换下一异源模型重试（显式指定 model 时不换）
+        # inlineMaxChars: 3000        # 小于此长度的文件带行号全文直进 prompt
+        # evidenceWindow: 3600        # 大文件分块窗口
+        # evidenceMaxWindowsPerFile: 6
+        # evidenceTotalCap: 40000
+        # maxEvidenceCalls: 20        # 分块摘录调用总数上限
+        # maxLookupRounds: 2          # 白名单目录内受控只读补证轮数上限（0 关闭）
+        # rootDir: ''                 # 补证白名单根目录；留空=仅显式 root_dir 参数或 files 位于同一 .git 仓库时开启
+        # temperature: 0.2            # 裁判采样温度；设为 null 则请求不携带该参数（部分推理端点不支持）
+        # planBlindReview: true       # 有 plan 时两遍审查：第一遍不看 plan 盲审，第二遍按 plan 裁决；false=旧的一遍审查
+        # requirePlan: false          # true=缺 plan 直接报错（流水线/团队强制施工说明时开）
+        # requireTradeoff: true       # 提供 plan 时必须写明取舍（没有就写"取舍：无（原因）"）；mode=plan 不检查
+        # historyEnabled: true        # 审查摘要落盘到 ~/.dsh/ai-review/history.jsonl
+        # reviewsDir: '~/.dsh/ai-review/reviews'          # 每次审查的 finding 存档（供 ai_review_resolve 按 id 查找）
+        # resolutionsFile: '~/.dsh/ai-review/resolutions.jsonl'  # 执行方采纳声明（自述，human_reviewed:false）
