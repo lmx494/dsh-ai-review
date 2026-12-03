@@ -6,6 +6,7 @@
   "exports": { ".": "./index.js" },
   "description": "DSH 插件：ai_review 工具——把交付物交给异源模型做独立全量审查（模型家族隔离、带行号/diff 送证、受控只读补证、反幻觉原文核验、可选双模型 Panel 与 JSONL 留痕）。",
   "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/lmx494/dsh-ai-review.git" },
   "engines": { "node": ">=20" },
   "files": ["index.js", "lib/", "cordis.patch.yml", "README.md", "CHANGELOG.md"],
   "scripts": { "test": "node test/run.mjs" },
