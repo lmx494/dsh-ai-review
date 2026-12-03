@@ -1,5 +1,91 @@
 # dsh-ai-review
 
+[中文文档](#中文文档)
+
+A DSH local plugin: the `ai_review` tool — **hand your deliverables to a different model family for independent acceptance review and a second opinion**.
+
+Core insight: different models have different blind spots. After the author finishes code/docs/a plan, an independent reviewer model with a fresh context picks it apart under a unified protocol — powered by a rubric, line-numbered evidence, deterministic quote verification, and a structured output contract.
+
+## What it does
+
+- `ai_review({goal, files, plan?, diff?, focus?, must_have?, mode?, model?, author_model?, root_dir?, lookup?, panel?})`
+  → `{ok, verdict, confidence, pass, summary, findings[], meta}` (on failure `{ok: false, error, meta}`)
+- `files` accepts paths / `{path,label}` / inline text / `{text,label}`; all material is line-numbered, long files are chunked into windows with aligned line boundaries (files exceeding the total budget are skipped honestly, not silently)
+- `diff` accepts unified diff text, a diff file path, or `working` / `staged` / `HEAD`
+- `plan` (strongly recommended): goals / approach / self-check promises / trade-offs. **Trade-offs must be declared** (why this way, what was given up, known limits); if there are none write "trade-off: none (reason)" — omitting it is a hard error (`requireTradeoff: false` disables, `mode=plan` skips the check). When provided, review runs **twice**: pass 1 reviews blind without the plan; pass 2 adjudicates pass-1 findings against the plan — declared trade-offs may withdraw or downgrade findings (must quote the plan verbatim, and the quote is checked against real content), unfulfilled self-check promises become new findings. The plan cannot exempt `must_have`; `pass` is locked by pass 1. Withdrawn items land in `withdrawn_findings` — never silently dropped. `planBlindReview: false` reverts to single-pass, `requirePlan: true` makes the plan mandatory
+- **Model-family isolation**: with `author_model` (or host auto-injection), same-source reviews are blocked at family granularity (e.g. `claude-sonnet-4` vs `anthropic/claude-opus-4`) and the judge auto-switches to a different-family fallback pool; `modeModels` routes per scenario
+- **Controlled read-only evidence lookup**: with `root_dir` (or config `rootDir`), or when files live in the same `.git` repo, the judge may run up to `maxLookupRounds` rounds of read-only queries (`read_lines` / `grep` / `list_files`) inside the whitelist — no escapes, no writes
+- **Deterministic anti-hallucination check**: before returning, every `finding`'s `file` / `line` / `evidence` is cross-checked against the actual submitted/lookup content at zero LLM cost, annotated `verified: true|false` with `verify_note`
+- **Optional dual-model Panel**: `panel: true` (or config `securityPanel: true`) runs two different-family judges concurrently and merges results with `consensus` / `single_model` agreement labels
+- **Lightweight history**: review metric summaries append to `~/.dsh/ai-review/history.jsonl` (no source code); each successful review also saves `~/.dsh/ai-review/reviews/<review_id>.json` (finding summaries and quotes, ≤120 chars) for adoption lookups by id
+- **Readable process view**: tool output leads with a human-readable summary (pass-1 blind verdict → pass-2 adjudication → kept/withdrawn items with reasons), followed by the full JSON
+- **Adoption declaration** `ai_review_resolve({review_id, items})`: the author declares `fixed / partially_fixed / not_fixed / disputed` per finding id (F1, F2…; withdrawn items W1…). No model call; `not_fixed`/`disputed` items are flagged "needs human review" and recorded as `source: 'author_claim'`, `human_reviewed: false`
+- Advisory only: never modifies the reviewed object
+
+## Install
+
+Local plugin: place in `~/.dsh/local-plugins/dsh-ai-review/` and enable in DSH plugin config (`cordis.patch.yml` is included).
+
+## Configuration
+
+`cordis.patch.yml` holds generic defaults; per-machine overrides go to `~/.dsh/ai-review/settings.json` (higher priority, not committed):
+
+```json
+{
+  "baseUrl": "http://127.0.0.1:8326/v1",
+  "apiKeyFile": "~/.dsh/openai-gateway/api-key",
+  "reviewerModel": "qodercn/q37fmodel",
+  "reviewerFallbacks": ["other-family-model"],
+  "modeModels": {
+    "security": "stricter-model"
+  },
+  "panelModels": ["second-diverse-model"],
+  "securityPanel": false,
+  "reviewTotalTimeoutMs": 600000,
+  "maxLookupRounds": 2,
+  "planBlindReview": true,
+  "requirePlan": false,
+  "historyEnabled": true
+}
+```
+
+`baseUrl`/`apiKey` can point to **any OpenAI-compatible endpoint** — the built-in DSH gateway is only the default; paid APIs and self-hosted gateways work too.
+
+`reviewerFallbacks` doubles as the **failover pool**: on the default route (no explicit `model`), timeout/network/HTTP failures auto-retry the next different-family model, with the chain recorded in `meta.note`; an explicit `model` is never switched — the judge is the caller's choice. `reviewTotalTimeoutMs` caps the whole review (evidence excerpting + lookups + judge rounds); per-call timeouts alone can't bound their sum.
+
+## Example
+
+```js
+ai_review({
+  goal: "Write a PID control module for STM32",
+  files: ["src/pid.c", "src/pid.h"],
+  diff: "working",
+  plan: "Position-form PID; self-checked: anti-windup added, output clamped ±1000; trade-off: no derivative-on-measurement, judged unnecessary here",
+  focus: "concurrency, edge cases, fixed-point overflow",
+  must_have: "integral term has anti-windup; output clamped to ±1000",
+  author_model: "your-model-name",
+  panel: true
+})
+```
+
+## Usage convention
+
+Type `/review <judge-model> <task>` in the input box: the execution model finishes the task first, then submits its output to the named judge model for independent review. This slash convention is triggered via the prompt rules in section 7 of `~/.dsh/AGENTS.md` — it is not a plugin-level command.
+
+## Design doc
+
+[DESIGN.md](./DESIGN.md) — data flow, output contract, evidence budgets, model-family isolation, read-only lookup guardrails, and anti-hallucination verification.
+
+## Tests
+
+```bash
+npm test   # 64 offline tests with injected mock chat, no network
+```
+
+---
+
+# 中文文档
+
 DSH 本地插件：`ai_review` 工具——**把交付物交给异源模型做独立验收与第二意见审查**。
 
 核心洞察：不同模型盲点不同。执行者写完代码/文档/方案后，召唤一个独立上下文的异源模型按统一协议挑错——靠的是 rubric + 带行号完整证据 + 确定性原文核验 + 结构化输出契约。
