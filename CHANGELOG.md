@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0] - 2026-12-03
+
+**破坏性变更**：移除 `mode` 参数与相关配置。
+
+- **删除 `mode`**（`deliverable` / `plan` / `security`）。它同时管三件不相干的事：提示词侧重、按场景换模型、自动开双模型；而 `mode=plan` 还会跳过取舍检查，等于给调用方留了一条绕开硬规则的路。审查侧重改用 `focus` 表达
+- **删除配置 `modeModels`、`securityPanel`**
+- **Panel 只在调用方显式传 `panel: true` 时启用**，不再有任何自动触发路径。工具描述明确写着"只在用户明确要求时传 true，不要自行决定"
+- 删掉取舍检查的 `mode=plan` 豁免：审计划本身时把计划文档放 `files`、不传 `plan` 参数即可
+- 输出 `meta.mode` 移除；`history.jsonl` 不再记录 mode
+- `resolveJudgeModel` / `resolvePanelModels` 去掉 mode 参数
+- 离线测试 64 项，全部通过
+
+
 ## [0.6.1] - 2026-12-03
 
 修复 `Error: tool "ai_review" returned invalid output: value is not lossless JSON`。

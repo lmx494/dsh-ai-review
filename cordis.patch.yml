@@ -15,9 +15,7 @@
         # apiKeyFile: '~/.dsh/openai-gateway/api-key'   # 也可用 apiKey 直接给，或环境变量 DSH_OPENAI_GATEWAY_API_KEY
         # reviewerModel: 'qodercn/q37fmodel'            # 默认审查模型——应与常见执行模型家族错开
         # reviewerFallbacks: []                         # 同源冲突时的异源备选池
-        # modeModels: {}                                # 按 mode 路由模型，如 { plan: '...', security: '...' }
-        # panelModels: []                               # panel: true 时的双异源并发备选池
-        # securityPanel: false                          # true 时 mode=security 自动开启双模型交叉审查
+        # panelModels: []                               # 仅在调用方显式传 panel:true 时使用的第二异源模型池
         # panelSize: 2
         # reviewTimeoutMs: 180000        # 单次裁判调用上限
         # reviewTotalTimeoutMs: 600000   # 整个 review 总时限（摘录+补证+多轮裁判合计）；0=不限
@@ -33,7 +31,7 @@
         # temperature: 0.2            # 裁判采样温度；设为 null 则请求不携带该参数（部分推理端点不支持）
         # planBlindReview: true       # 有 plan 时两遍审查：第一遍不看 plan 盲审，第二遍按 plan 裁决；false=旧的一遍审查
         # requirePlan: false          # true=缺 plan 直接报错（流水线/团队强制施工说明时开）
-        # requireTradeoff: true       # 提供 plan 时必须写明取舍（没有就写"取舍：无（原因）"）；mode=plan 不检查
+        # requireTradeoff: true       # 提供 plan 时必须写明取舍（没有就写"取舍：无（原因）"）
         # historyEnabled: true        # 审查摘要落盘到 ~/.dsh/ai-review/history.jsonl
         # reviewsDir: '~/.dsh/ai-review/reviews'          # 每次审查的 finding 存档（供 ai_review_resolve 按 id 查找）
         # resolutionsFile: '~/.dsh/ai-review/resolutions.jsonl'  # 执行方采纳声明（自述，human_reviewed:false）

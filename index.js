@@ -51,9 +51,7 @@ const DEFAULTS = {
   apiKey: '',
   reviewerModel: 'qodercn/q37fmodel',
   reviewerFallbacks: [],
-  modeModels: {},                                   // 可选按 mode 路由模型，如 { plan: '...', security: '...' }
   panelModels: [],                                  // 可选双模型 Panel 备选池（与 reviewerFallbacks 合并去同源）
-  securityPanel: false,                             // true 时 mode='security' 默认开双家族 Panel
   panelSize: 2,
   reviewTimeoutMs: 180_000,                         // 单次裁判/摘录调用上限
   reviewTotalTimeoutMs: 600_000,                    // 整个 review() 总时限（含摘录+补证+多轮裁判）；0=不限
@@ -66,7 +64,7 @@ const DEFAULTS = {
   maxLookupRounds: 2,                               // 白名单目录只读补证最大轮数（0 关闭）
   planBlindReview: true,                            // 有 plan 时两遍审查：第一遍不看 plan 盲审，第二遍按 plan 裁决；false=旧行为（plan 与证据一起送审）
   requirePlan: false,                               // true=缺 plan 直接报错（流水线/团队强制施工说明时开）
-  requireTradeoff: true,                            // 提供了 plan 就要求写明取舍（没有就写"取舍：无（原因）"）；mode=plan 不检查
+  requireTradeoff: true,                            // 提供了 plan 就要求写明取舍（没有就写"取舍：无（原因）"）
   historyEnabled: true,
   historyFile: path.join(NEW_DIR, 'history.jsonl'),
   reviewsDir: path.join(NEW_DIR, 'reviews'),        // 每次审查的 finding 存档（供 ai_review_resolve 按 id 查找；不存源码）
@@ -104,9 +102,6 @@ export function mergeConfig(raw = {}) {
   for (const k of ['reviewerFallbacks', 'panelModels']) {
     cfg[k] = Array.isArray(cfg[k]) ? cfg[k].map(String) : []
   }
-  cfg.modeModels = cfg.modeModels && typeof cfg.modeModels === 'object' && !Array.isArray(cfg.modeModels)
-    ? cfg.modeModels
-    : {}
   return cfg
 }
 
@@ -120,7 +115,7 @@ const TOOL_DESCRIPTION = [
   '2. plan 要和交付物分开传，不要写进被审文件里，否则第一遍盲审失效；',
   '3. author_model 填产出方模型名（若宿主未自动透传），插件按模型家族做同源拦截；',
   '4. 传入 git 仓库内文件或 root_dir 时，裁判可受控执行最多几轮只读查证（read_lines/grep）核对调用方与类型定义；',
-  '5. 关键变更可传 panel: true 开启双异源模型交叉审查；每条 finding 的引文会做原文与行号反查（只核验引文能否定位，不核验结论对错）。',
+  '5. 双异源模型交叉审查（panel: true）只在用户明确要求时使用，不要自行开启；每条 finding 的引文会做原文与行号反查（只核验引文能否定位，不核验结论对错）。',
   '只给意见，不执行：永不修改被审对象。',
 ].join('\n')
 //数组后面.join就是把这个一行行的数组变成更好的格式化的东西
@@ -149,12 +144,11 @@ const TOOL = {
       diff: { type: 'string', description: '可选：unified diff 文本、diff 文件路径，或 working / staged / HEAD' },
       focus: { type: 'string', description: '审查重点，如"并发安全""边界条件""向后兼容"' },
       must_have: { type: 'string', description: '硬性要求——唯一能决定 pass 的东西' },
-      mode: { type: 'string', description: 'deliverable(默认,均衡) | plan(计划审查) | security(安全审查)' },
-      model: { type: 'string', description: '指定审查模型（缺省按 modeModels / reviewerModel 路由）' },
+      model: { type: 'string', description: '指定审查模型（缺省用 reviewerModel）' },
       author_model: { type: 'string', description: '产出方模型名——启用"审查者≠作者（含同家族隔离）"校验' },
       root_dir: { type: 'string', description: '可选：只读补证根目录（缺省时若 files 在 git 仓库内则自动探测仓库根）' },
       lookup: { type: 'boolean', description: '可选：是否允许白名单目录内受控只读补证（默认存在根目录时开启）' },
-      panel: { type: 'boolean', description: '可选：是否开启双异源模型交叉审查（需要配好可用备选池）' },
+      panel: { type: 'boolean', description: '可选：双异源模型交叉审查。只在用户明确要求时传 true，不要自行决定' },
     },//类对象第一个参数是type，其他参数是properties
     required: ['goal', 'files'],//required 是必填的意思，这里要求goal和files两个参数必填
   },

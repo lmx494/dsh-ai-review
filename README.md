@@ -8,15 +8,15 @@ Core insight: different models have different blind spots. After the author fini
 
 ## What it does
 
-- `ai_review({goal, files, plan?, diff?, focus?, must_have?, mode?, model?, author_model?, root_dir?, lookup?, panel?})`
+- `ai_review({goal, files, plan?, diff?, focus?, must_have?, model?, author_model?, root_dir?, lookup?, panel?})`
   → `{ok, verdict, confidence, pass, summary, findings[], meta}` (on failure `{ok: false, error, meta}`)
 - `files` accepts paths / `{path,label}` / inline text / `{text,label}`; all material is line-numbered, long files are chunked into windows with aligned line boundaries (files exceeding the total budget are skipped honestly, not silently)
 - `diff` accepts unified diff text, a diff file path, or `working` / `staged` / `HEAD`
-- `plan` (strongly recommended): goals / approach / self-check promises / trade-offs. **Trade-offs must be declared** (why this way, what was given up, known limits); if there are none write "trade-off: none (reason)" — omitting it is a hard error (`requireTradeoff: false` disables, `mode=plan` skips the check). When provided, review runs **twice**: pass 1 reviews blind without the plan; pass 2 adjudicates pass-1 findings against the plan — declared trade-offs may withdraw or downgrade findings (must quote the plan verbatim, and the quote is checked against real content), unfulfilled self-check promises become new findings. The plan cannot exempt `must_have`; `pass` is locked by pass 1. Withdrawn items land in `withdrawn_findings` — never silently dropped. `planBlindReview: false` reverts to single-pass, `requirePlan: true` makes the plan mandatory
-- **Model-family isolation**: with `author_model` (or host auto-injection), same-source reviews are blocked at family granularity (e.g. `claude-sonnet-4` vs `anthropic/claude-opus-4`) and the judge auto-switches to a different-family fallback pool; `modeModels` routes per scenario
+- `plan` (strongly recommended): goals / approach / self-check promises / trade-offs. **Trade-offs must be declared** (why this way, what was given up, known limits); if there are none write "trade-off: none (reason)" — omitting it is a hard error (`requireTradeoff: false` disables; when reviewing a plan document itself, put it in `files` and omit `plan`). When provided, review runs **twice**: pass 1 reviews blind without the plan; pass 2 adjudicates pass-1 findings against the plan — declared trade-offs may withdraw or downgrade findings (must quote the plan verbatim, and the quote is checked against real content), unfulfilled self-check promises become new findings. The plan cannot exempt `must_have`; `pass` is locked by pass 1. Withdrawn items land in `withdrawn_findings` — never silently dropped. `planBlindReview: false` reverts to single-pass, `requirePlan: true` makes the plan mandatory
+- **Model-family isolation**: with `author_model` (or host auto-injection), same-source reviews are blocked at family granularity (e.g. `claude-sonnet-4` vs `anthropic/claude-opus-4`) and the judge auto-switches to a different-family fallback pool
 - **Controlled read-only evidence lookup**: with `root_dir` (or config `rootDir`), or when files live in the same `.git` repo, the judge may run up to `maxLookupRounds` rounds of read-only queries (`read_lines` / `grep` / `list_files`) inside the whitelist — no escapes, no writes
 - **Deterministic anti-hallucination check**: before returning, every `finding`'s `file` / `line` / `evidence` is cross-checked against the actual submitted/lookup content at zero LLM cost, annotated `verified: true|false` with `verify_note`
-- **Optional dual-model Panel**: `panel: true` (or config `securityPanel: true`) runs two different-family judges concurrently and merges results with `consensus` / `single_model` agreement labels
+- **Optional dual-model Panel**: only when the caller explicitly passes `panel: true` (i.e. the user asked for it) — two different-family judges run concurrently and results merge with `consensus` / `single_model` labels. It never turns on by itself; cost roughly doubles
 - **Lightweight history**: review metric summaries append to `~/.dsh/ai-review/history.jsonl` (no source code); each successful review also saves `~/.dsh/ai-review/reviews/<review_id>.json` (finding summaries and quotes, ≤120 chars) for adoption lookups by id
 - **Readable process view**: tool output leads with a human-readable summary (pass-1 blind verdict → pass-2 adjudication → kept/withdrawn items with reasons), followed by the full JSON
 - **Adoption declaration** `ai_review_resolve({review_id, items})`: the author declares `fixed / partially_fixed / not_fixed / disputed` per finding id (F1, F2…; withdrawn items W1…). No model call; `not_fixed`/`disputed` items are flagged "needs human review" and recorded as `source: 'author_claim'`, `human_reviewed: false`
@@ -36,11 +36,7 @@ Local plugin: place in `~/.dsh/local-plugins/dsh-ai-review/` and enable in DSH p
   "apiKeyFile": "~/.dsh/openai-gateway/api-key",
   "reviewerModel": "qodercn/q37fmodel",
   "reviewerFallbacks": ["other-family-model"],
-  "modeModels": {
-    "security": "stricter-model"
-  },
   "panelModels": ["second-diverse-model"],
-  "securityPanel": false,
   "reviewTotalTimeoutMs": 600000,
   "maxLookupRounds": 2,
   "planBlindReview": true,
@@ -64,7 +60,7 @@ ai_review({
   focus: "concurrency, edge cases, fixed-point overflow",
   must_have: "integral term has anti-windup; output clamped to ±1000",
   author_model: "your-model-name",
-  panel: true
+  panel: true   // 只有用户明确要求双模型审查时才传
 })
 ```
 
@@ -92,15 +88,15 @@ DSH 本地插件：`ai_review` 工具——**把交付物交给异源模型做�
 
 ## 它做什么
 
-- `ai_review({goal, files, plan?, diff?, focus?, must_have?, mode?, model?, author_model?, root_dir?, lookup?, panel?})`
+- `ai_review({goal, files, plan?, diff?, focus?, must_have?, model?, author_model?, root_dir?, lookup?, panel?})`
   → `{ok, verdict, confidence, pass, summary, findings[], meta}`（失败时 `{ok: false, error, meta}`）
 - `files` 支持文件路径 / `{path,label}` / 内联文本 / `{text,label}`；所有材料自动附加行号，长文件行对齐分块摘录（超总预算提前跳过摘录请求并诚实标记）
 - `diff` 支持 unified diff 文本、diff 文件路径或 `working` / `staged` / `HEAD`
-- `plan` 施工说明（强烈推荐）：目标/方案/自查承诺/取舍。**必须写明取舍**（为什么这么做、放弃了什么、已知限制）；确实没有就写"取舍：无（原因）"，空着或不写会直接报错（`requireTradeoff: false` 可关，`mode=plan` 不检查）。提供后走**两遍审查**：第一遍裁判看不到 plan，只按交付物盲审；第二遍再拿 plan 裁决第一遍结论——已声明的取舍可撤销或降级对应 finding（必须引用 plan 原句，代码核对原句真实存在），未兑现的自查承诺作为新问题提出。plan 不能豁免 must_have，`pass` 由第一遍锁定。被撤销的项放在 `withdrawn_findings`，不会消失。配置 `planBlindReview: false` 可回到一遍审查，`requirePlan: true` 可强制要求提供 plan
-- **模型家族级隔离**：传 `author_model`（或由宿主自动透传）后，按模型家族去重（拦截如 `claude-sonnet-4` vs `anthropic/claude-opus-4` 同源审查）并自动切换到异源备选池；支持 `modeModels` 按场景路由
+- `plan` 施工说明（强烈推荐）：目标/方案/自查承诺/取舍。**必须写明取舍**（为什么这么做、放弃了什么、已知限制）；确实没有就写"取舍：无（原因）"，空着或不写会直接报错（`requireTradeoff: false` 可关；审计划本身时把计划文档放 `files`、不传 `plan` 即可）。提供后走**两遍审查**：第一遍裁判看不到 plan，只按交付物盲审；第二遍再拿 plan 裁决第一遍结论——已声明的取舍可撤销或降级对应 finding（必须引用 plan 原句，代码核对原句真实存在），未兑现的自查承诺作为新问题提出。plan 不能豁免 must_have，`pass` 由第一遍锁定。被撤销的项放在 `withdrawn_findings`，不会消失。配置 `planBlindReview: false` 可回到一遍审查，`requirePlan: true` 可强制要求提供 plan
+- **模型家族级隔离**：传 `author_model`（或由宿主自动透传）后，按模型家族去重（拦截如 `claude-sonnet-4` vs `anthropic/claude-opus-4` 同源审查）并自动切换到异源备选池
 - **受控只读补证**：当传入 `root_dir`（或配置 `rootDir`）或 files 处于同一 `.git` 仓库内时，裁判可在白名单目录内执行最多 `maxLookupRounds` 轮只读查询（`read_lines` / `grep` / `list_files`），严禁越界与写入
 - **确定性反幻觉核验**：返回前零成本反查每条 `finding` 的 `file` / `line` / `evidence` 是否命中真实送审或补证内容，标注 `verified: true|false` 与 `verify_note`
-- **可选双模型 Panel**：传 `panel: true`（或配置 `securityPanel: true`）并发调用两个不同家族模型交叉审查，按共识度标注 `consensus` / `single_model`
+- **可选双模型 Panel**：只在调用方显式传 `panel: true`（即用户明确要求）时启用——两个不同家族模型并发审查，按共识度标注 `consensus` / `single_model`。不会自动开启，成本约翻倍
 - **轻量留痕**：默认将审查指标摘要追加写入 `~/.dsh/ai-review/history.jsonl`（不存源码全文）；每次成功审查另存 `~/.dsh/ai-review/reviews/<review_id>.json`（finding 摘要与引文，≤120 字），供采纳声明按 id 查找
 - **过程视图**：工具结果先输出人读版（第一遍盲审结论 → 第二遍按 plan 裁决 → 保留/撤销的问题及理由），再附完整 JSON
 - **采纳声明** `ai_review_resolve({review_id, items})`：执行方按 finding id（F1、F2…，被撤销项 W1…）声明 `fixed / partially_fixed / not_fixed / disputed`。不调模型；不改不写的必须给理由；未修改、有异议的条目标为"需要人工复核"，记录标 `source: 'author_claim'`、`human_reviewed: false`
@@ -120,11 +116,7 @@ DSH 本地插件：`ai_review` 工具——**把交付物交给异源模型做�
   "apiKeyFile": "~/.dsh/openai-gateway/api-key",
   "reviewerModel": "qodercn/q37fmodel",
   "reviewerFallbacks": ["其他家族模型名"],
-  "modeModels": {
-    "security": "更严格的模型名"
-  },
   "panelModels": ["第二异源模型名"],
-  "securityPanel": false,
   "reviewTotalTimeoutMs": 600000,
   "maxLookupRounds": 2,
   "planBlindReview": true,

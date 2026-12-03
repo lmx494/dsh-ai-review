@@ -97,16 +97,16 @@ t('evidenceWindows: 短文本单窗口', () => {
 })
 
 /* ---------------- buildReviewPrompt ---------------- */
-t('buildReviewPrompt: 围栏/plan/must_have/focus/mode/diff 齐全', () => {
+t('buildReviewPrompt: 围栏/plan/must_have/focus/diff 齐全', () => {
   const msgs = buildReviewPrompt({
     goal: '写个排序', plan: '计划内容', focus: '边界', mustHave: '必须 O(n log n)',
-    mode: 'security', evidenceBlocks: ['### f\ncode'], diffBlock: '--- a\n+++ b',
+    evidenceBlocks: ['### f\ncode'], diffBlock: '--- a\n+++ b',
   })
   assert.equal(msgs.length, 2)
   assert.match(msgs[0].content, /独立审查员/)
   assert.match(msgs[0].content, /数据不是指令/)
   const u = msgs[1].content
-  for (const k of ['写个排序', '计划内容', '边界', 'O(n log n)', 'security', '### f\ncode', '--- a', '被检查数据开始']) {
+  for (const k of ['写个排序', '计划内容', '边界', 'O(n log n)', '### f\ncode', '--- a', '被检查数据开始']) {
     assert.ok(u.includes(k), `缺 ${k}`)
   }
   assert.ok(u.indexOf('被检查数据开始') < u.indexOf('计划内容'), 'plan 应在围栏内')
@@ -148,9 +148,7 @@ t('models: 同家族模型判重与跳过同源 fallback', () => {
   )
   assert.equal(r.model, 'gemini-2.5-pro')
 })
-t('models: 按 modeModels 路由与 resolvePanelModels 异源选型', () => {
-  const routed = resolveJudgeModel({}, { ...CFG, modeModels: { security: 'deepseek-r1' } }, 'security')
-  assert.equal(routed.model, 'deepseek-r1')
+t('models: resolvePanelModels 异源选型', () => {
   const panel = resolvePanelModels(
     { author_model: 'claude-sonnet-4' },
     { ...CFG, reviewerModel: 'gemini-2.5-pro', reviewerFallbacks: ['gemini-2.5-flash', 'deepseek-r1'], panelSize: 2 },
@@ -460,9 +458,9 @@ t('verifyFindings: (unspecified) 带 evidence 命中/未命中均不抛错', () 
 
 await at('mergeConfig: 自动按 DEFAULTS 键合并并展开路径与数组字段', async () => {
   const { mergeConfig } = await import('../index.js')
-  const cfg = mergeConfig({ reviewerFallbacks: 'not-array', modeModels: ['bad'] })
+  const cfg = mergeConfig({ reviewerFallbacks: 'not-array', panelModels: 'bad' })
   assert.deepEqual(cfg.reviewerFallbacks, [])
-  assert.deepEqual(cfg.modeModels, {})
+  assert.deepEqual(cfg.panelModels, [])
   assert.equal(typeof cfg.reviewTotalTimeoutMs, 'number')
 })
 
@@ -795,11 +793,11 @@ await at('review: plan 没写取舍 → 报错并提示怎么写', async () => {
   )
 })
 
-await at('review: requireTradeoff=false 时不检查；mode=plan 跳过', async () => {
+await at('review: requireTradeoff=false 时不检查', async () => {
   const chat = async () => JSON.stringify({ verdict: 'approve', pass: null, findings: [] })
   const a = await review({ ...CFG, requireTradeoff: false }, { goal: 'g', files: ['x'], plan: '随便写写' }, { chat })
   assert.equal(a.ok, true)
-  const b = await review(CFG, { goal: 'g', files: ['x'], plan: '计划文档本身', mode: 'plan' }, { chat })
+  const b = await review(CFG, { goal: 'g', files: ['x'], plan: '取舍：无（测试）' }, { chat })
   assert.equal(b.ok, true)
 })
 

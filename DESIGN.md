@@ -31,7 +31,7 @@
 
 ## 3. 工具面
 
-单一工具 `ai_review`，`mode` 参数区分审查意图（借鉴 kyoso 的三工具划分，用枚举合一）：
+单一工具 `ai_review`。0.7.0 起移除了 `mode` 参数（曾用于切换 prompt 侧重并按场景路由模型，实测价值低且 `mode=plan` 会绕过取舍检查）；审查侧重改用 `focus` 表达：
 
 | 参数 | 类型 | 说明 |
 |---|---|---|
@@ -40,7 +40,6 @@
 | `plan` | string, 可选 | 施工说明：文本或文件路径。**可选但强烈推荐**——显著提高审查质量 |
 | `focus` | string, 可选 | 审查重点（如"并发安全""边界条件""向后兼容"） |
 | `must_have` | string, 可选 | 硬性要求——**唯一能决定 pass 的东西**（双桶哲学） |
-| `mode` | enum, 可选 | `deliverable`(默认) / `plan` / `security`，只调整 prompt 权重措辞 |
 | `model` | string, 可选 | 指定审查模型；缺省走 config reviewerModel |
 | `author_model` | string, 可选 | 声明产出方模型名——**启用"审查者≠作者"校验**，强烈建议传 |
 
@@ -58,7 +57,7 @@
     { "severity": "critical|high|medium|low",
       "file": "定位", "line": "可选", "msg": "问题", "hint": "建议核对/怎么改", "evidence": "引用原文≤80字" }
   ],
-  "meta": { "model": "实际使用的审查模型", "mode": "...", "author_model_declared": true,
+  "meta": { "model": "实际使用的审查模型", "author_model_declared": true,
             "evidence": { "files": 3, "excerpted": 1, "chars": 18234 },
             "note": "可选的降级说明（如换了兜底审查模型）" }
 }
@@ -99,7 +98,7 @@ system 段（要点，实施时写全）：
 - 纪律：只报有把握的；拿不准降级 severity 并在 hint 写"待核对"；没有问题明说，不凑数
 - 输出：纯 JSON，契约见 §4
 
-user 段：goal / plan / focus / must_have / mode 权重提示 / 证据块
+user 段：goal / plan / focus / must_have / 证据块
 
 ## 7. 模型解析：审查者 ≠ 作者（硬约束）
 
