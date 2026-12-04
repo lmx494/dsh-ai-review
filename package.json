@@ -1,6 +1,6 @@
 {
   "name": "dsh-ai-review",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "type": "module",
   "main": "index.js",
   "exports": { ".": "./index.js" },
