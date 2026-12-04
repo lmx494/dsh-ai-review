@@ -11,7 +11,7 @@ import { buildEvidenceIndex, verifyFindings } from '../lib/verify.js'
 import { readHistoryStats, recordReview } from '../lib/history.js'
 import { applyAdjudication, checkPlanDeclaration, parseAdjudication } from '../lib/plan-review.js'
 import { renderRecordCard, renderResolution, renderReview } from '../lib/render.js'
-import { evaluateResolution, recordReviewView, resolveReview } from '../lib/resolve.js'
+import { evaluateResolution, listReviewSummaries, recordReviewView, resolveReview } from '../lib/resolve.js'
 import { toLosslessJson } from '../lib/json-util.js'
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-review-test-'))
@@ -885,6 +885,30 @@ await at('recordReviewView: 读取最近一次记录与其采纳声明', async (
   assert.equal(r.review_id, 'r20261204-abcdef')
   assert.equal(r.resolution.stats.fixed, 1)
   assert.equal(recordReviewView(cfg, { review_id: 'r20261204-ffffff' }).ok, false)
+})
+
+t('listReviewSummaries: 时间倒序 + 采纳统计 + 待复核计数', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-review-list-'))
+  const cfg = { reviewsDir: path.join(dir, 'reviews'), resolutionsFile: path.join(dir, 'res.jsonl') }
+  fs.mkdirSync(cfg.reviewsDir, { recursive: true })
+  fs.writeFileSync(path.join(cfg.reviewsDir, 'r20261203-aaaaaa.json'), JSON.stringify({
+    review_id: 'r20261203-aaaaaa', ts: '2026-12-03T01:00:00.000Z', goal: '旧', verdict: 'approve', model: 'm', findings: [], withdrawn_findings: [],
+  }))
+  fs.writeFileSync(path.join(cfg.reviewsDir, 'r20261204-bbbbbb.json'), JSON.stringify({
+    review_id: 'r20261204-bbbbbb', ts: '2026-12-04T01:00:00.000Z', goal: '新', verdict: 'request_changes', model: 'm',
+    findings: [{ id: 'F1' }, { id: 'F2' }], withdrawn_findings: [{ id: 'W1' }],
+  }))
+  fs.writeFileSync(cfg.resolutionsFile, JSON.stringify({
+    review_id: 'r20261204-bbbbbb', stats: { fixed: 1, not_fixed: 0, disputed: 1, missing: 0 }, needs_human: ['F2'], items: [],
+  }) + '\n')
+  const rows = listReviewSummaries(cfg)
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].id, 'r20261204-bbbbbb')
+  assert.equal(rows[0].findings, 2)
+  assert.equal(rows[0].withdrawn, 1)
+  assert.equal(rows[0].adopted.fixed, 1)
+  assert.equal(rows[0].needs_human, 1)
+  assert.equal(rows[1].adopted, null)
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)

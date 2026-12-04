@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.0] - 2026-12-04
+
+新增前端记录面板（`client.js`）——工具结果卡片在 DSH 里默认收起，用户看不到流程，改为由插件自己在界面里展示。
+
+- 挂载点：`conversation.composer.dock`（输入框上方）+ `sidebar.footer.action`，按钮"审查记录"
+- 列表：结论、时间、裁判模型、问题数、撤销数、采纳统计（已改/未改/异议/未声明）、待复核数
+- 详情：服务端用 `renderRecordCard` 拼好的记录卡片，只读
+- 新增 HTTP 接口 `/ai-review/api/records`、`/ai-review/api/record?id=`；回环地址 + 同源校验，只读
+- 新增 `listReviewSummaries()`；`package.json` 增加 `./client` 导出与 `dsh.client`
+- 前端 fail-open：任何失败只影响面板，不影响工具与审查流程
+- 离线测试 67 → 68 项
+
+
 ## [0.8.1] - 2026-12-04
 
 清除遗留的"让模型复述"指令：

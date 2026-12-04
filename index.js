@@ -28,7 +28,7 @@ import { chat, Fail } from './lib/llm.js'
 import { review } from './lib/review.js'
 import { readHistoryStats, recordReview } from './lib/history.js'
 import { renderRecordCard, renderResolution, renderReview } from './lib/render.js'
-import { recordReviewView, resolveReview } from './lib/resolve.js'
+import { listReviewSummaries, recordReviewView, resolveReview } from './lib/resolve.js'
 import { toLosslessJson } from './lib/json-util.js'
 
 export const name = 'ai-review'
@@ -212,6 +212,49 @@ const RESOLVE_TOOL = {
   presentCall: (args) => ({ card: 'generic', title: 'ai_review_resolve', rawInput: { review_id: String(args?.review_id ?? '') } }),
 }
 
+/* ============================== 面板 API（/ai-review/api/*） ============================== */
+
+const HOST_RE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
+function hostAllowed(req) { return HOST_RE.test(String(req.headers?.host || '')) }
+function originOk(req) {
+  const o = req.headers?.origin
+  if (!o) return true
+  try { return new URL(o).host.toLowerCase() === String(req.headers.host || '').toLowerCase() } catch { return false }
+}
+
+function json(res, code, body) {
+  try {
+    res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(JSON.stringify(body))
+  } catch { /* 连接已断开 */ }
+}
+
+async function handleApi(req, res, pathname, search) {
+  try {
+    if (!hostAllowed(req)) return json(res, 403, { ok: false, error: 'forbidden: untrusted host' })
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req)) {
+      return json(res, 403, { ok: false, error: 'forbidden: cross-origin' })
+    }
+    if (pathname === '/api/records') {
+      return json(res, 200, { ok: true, records: listReviewSummaries(CURRENT) })
+    }
+    if (pathname === '/api/record') {
+      const id = new URL(search || '/', 'http://x').searchParams.get('id') || undefined
+      const r = recordReviewView(CURRENT, { review_id: id })
+      if (!r.ok) return json(res, 200, { ok: false, error: r.error })
+      return json(res, 200, {
+        ok: true,
+        review_id: r.review_id,
+        view: renderRecordCard(r.record, r.resolution),
+        resolution: r.resolution ? { stats: r.resolution.stats, needs_human: r.resolution.needs_human } : null,
+      })
+    }
+    return json(res, 404, { ok: false, error: 'not found' })
+  } catch (e) {
+    json(res, 500, { ok: false, error: String(e?.message || e).slice(0, 300) })
+  }
+}
+
 let CURRENT = mergeConfig({})
 
 /* ============================== ai_review_record 工具 ============================== */
@@ -270,4 +313,19 @@ export function apply(ctx, config) {
     ctx.logger?.info?.('ai-review: ai_review_record registered')
     return () => dispose?.()
   }, 'ai-review: record tool')
+  // 面板 API（fail-open：没有 webServer 就只保留工具）
+  try {
+    const handler = async (req, res) => {
+      const u = new URL(req.url, 'http://127.0.0.1')
+      // 宿主可能挂成 /api/ai-review/api/x、/ai-review/api/x 或 /api/x，逐层去掉已知前缀
+      let p = u.pathname.replace(/^\/api(?=\/)/, '').replace(/^\/ai-review(?=\/|$)/, '') || '/'
+      if (!p.startsWith('/api')) p = '/api' + (p === '/' ? '' : p)
+      await handleApi(req, res, p, u.search)
+    }
+    const disposeRoute = ctx.webServer.register({ kind: 'prefix', path: '/ai-review', handler }, 'dsh-ai-review: 记录面板 API')
+    ctx.logger?.info?.('ai-review: /ai-review API registered')
+    return () => disposeRoute?.()
+  } catch (e) {
+    ctx.logger?.warn?.('ai-review: webServer 注册失败 ' + String(e).slice(0, 200))
+  }
 }
