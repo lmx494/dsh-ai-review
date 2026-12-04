@@ -27,8 +27,8 @@ import { createRequire } from 'node:module'
 import { chat, Fail } from './lib/llm.js'
 import { review } from './lib/review.js'
 import { readHistoryStats, recordReview } from './lib/history.js'
-import { renderResolution, renderReview } from './lib/render.js'
-import { resolveReview } from './lib/resolve.js'
+import { renderRecordCard, renderResolution, renderReview } from './lib/render.js'
+import { recordReviewView, resolveReview } from './lib/resolve.js'
 import { toLosslessJson } from './lib/json-util.js'
 
 export const name = 'ai-review'
@@ -214,7 +214,39 @@ const RESOLVE_TOOL = {
 
 let CURRENT = mergeConfig({})
 
-export { review, chat, Fail, readHistoryStats, recordReview, resolveReview, renderReview, renderResolution }
+/* ============================== ai_review_record 工具 ============================== */
+
+const RECORD_DESCRIPTION = [
+  '只读查看一次审查的记录卡片：第一遍结论、第二遍裁决、保留/撤销的条目、执行方的采纳声明。',
+  '全部内容由存档拼接而成，不经过模型，也不需要联网。',
+  '用途：用户想看某次审查的记录，或想知道哪些被采纳、哪些被撤销、哪些待人工复核。',
+  '用法：用户问"刚才那次审查的结果/记录"时不传 review_id（取最近一次）；问具体某次时传 review_id。',
+  '展示规则：把返回的卡片原样给用户看，不要复述、总结或评价。',
+].join('\n')
+
+const RECORD_TOOL = {
+  name: 'ai_review_record',
+  description: RECORD_DESCRIPTION,
+  parameters: {
+    type: 'object', additionalProperties: false,
+    properties: {
+      review_id: { type: 'string', description: '审查编号（如 r20261203-a1b2c3）；省略则取最近一次' },
+    },
+  },
+  output: {
+    schema: { type: 'object', additionalProperties: true },
+    render: (_args, value) => [
+      { type: 'text', text: value.ok ? renderRecordCard(value.record, value.resolution) : `读取记录失败：${value.error || '未知原因'}` },
+      { type: 'text', text: JSON.stringify(value, null, 2) },
+    ],
+  },
+  async execute(args) {
+    return toLosslessJson(recordReviewView(CURRENT, args || {}))
+  },
+  presentCall: (args) => ({ card: 'generic', title: 'ai_review_record', rawInput: { review_id: String(args?.review_id ?? '(最近一次)') } }),
+}
+
+export { review, chat, Fail, readHistoryStats, recordReview, resolveReview, recordReviewView, renderReview, renderResolution, renderRecordCard }
 
 export function apply(ctx, config) {
   const cfg = mergeConfig(config)
@@ -233,4 +265,9 @@ export function apply(ctx, config) {
     ctx.logger?.info?.('ai-review: ai_review_resolve registered')
     return () => dispose?.()
   }, 'ai-review: resolve tool')
+  ctx.effect(() => {
+    const dispose = ctx.tools.register(RECORD_TOOL)
+    ctx.logger?.info?.('ai-review: ai_review_record registered')
+    return () => dispose?.()
+  }, 'ai-review: record tool')
 }

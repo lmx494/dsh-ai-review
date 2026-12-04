@@ -10,8 +10,8 @@ import { executeLookupRequests } from '../lib/workspace.js'
 import { buildEvidenceIndex, verifyFindings } from '../lib/verify.js'
 import { readHistoryStats, recordReview } from '../lib/history.js'
 import { applyAdjudication, checkPlanDeclaration, parseAdjudication } from '../lib/plan-review.js'
-import { renderResolution, renderReview } from '../lib/render.js'
-import { evaluateResolution, resolveReview } from '../lib/resolve.js'
+import { renderRecordCard, renderResolution, renderReview } from '../lib/render.js'
+import { evaluateResolution, recordReviewView, resolveReview } from '../lib/resolve.js'
 import { toLosslessJson } from '../lib/json-util.js'
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-review-test-'))
@@ -832,6 +832,59 @@ await at('toLosslessJson: 真实审查结果清洗后无损往返（含 note/aut
   assert.deepEqual(JSON.parse(JSON.stringify(clean)), clean)
   assert.equal(clean.meta.author_model, undefined)
   assert.ok(!('author_model' in clean.meta))
+})
+
+/* ---------------- 0.8.0 记录卡片 ---------------- */
+
+t('renderRecordCard: 两遍过程 + 采纳状态 + 撤销理由', () => {
+  const record = {
+    review_id: 'r20261204-ab12cd', verdict: 'request_changes', model: 'm',
+    review_passes: 2, first_pass: { findings: 7 },
+    plan_adjudication: { upheld: 5, withdrawn: 1, downgraded: 0, new: 0, unadjudicated: 1 },
+    findings: [
+      { id: 'F1', severity: 'high', file: 'a.md', line: '3', msg: '参数集写反', adjudication: 'upheld' },
+      { id: 'F2', severity: 'medium', file: 'a.md', line: '9', msg: '存疑', adjudication: 'upheld' },
+    ],
+    withdrawn_findings: [
+      { id: 'W1', severity: 'medium', file: 'a.md', msg: '未做某某', adjudication_reason: '已声明取舍', plan_ref: '本场景不需要' },
+    ],
+  }
+  const resolution = {
+    stats: { fixed: 1, not_fixed: 0, disputed: 1, missing: 0 },
+    needs_human: ['F2'],
+    items: [
+      { id: 'F1', action: 'fixed', change: '改成 FR1/FR2 正确对应' },
+      { id: 'F2', action: 'disputed', reason: 'RAN1 #103-e 结论相反' },
+    ],
+  }
+  const v = renderRecordCard(record, resolution)
+  for (const k of [
+    '审查记录 r20261204-ab12cd', '第一遍 7 条', '撤销 1', '已修改 1', '异议 1',
+    'F1 [高] a.md:3 参数集写反 — 已修改', '改动：改成 FR1/FR2 正确对应',
+    'F2 [中] a.md:9 存疑 — 有异议 · 待人工复核', '理由：RAN1 #103-e 结论相反',
+    'W1', '理由：已声明取舍', '依据：「本场景不需要」',
+  ]) assert.ok(v.includes(k), `卡片缺 ${k}`)
+})
+
+t('renderRecordCard: 无采纳声明时显示"尚无声明"', () => {
+  const record = { review_id: 'r20261204-ab12cd', verdict: 'approve', findings: [], meta: { review_passes: 1 } }
+  const v = renderRecordCard(record, null)
+  assert.match(v, /尚无声明/)
+  assert.match(v, /没有保留的问题/)
+})
+
+await at('recordReviewView: 读取最近一次记录与其采纳声明', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-review-rec-'))
+  const cfg = { ...CFG, reviewsDir: path.join(dir, 'reviews'), resolutionsFile: path.join(dir, 'res.jsonl') }
+  fs.mkdirSync(cfg.reviewsDir, { recursive: true })
+  const rec = { review_id: 'r20261204-abcdef', goal: 'g', verdict: 'request_changes', model: 'm', review_passes: 2, findings: [{ id: 'F1', severity: 'high', file: 'a.md', msg: 'x' }] }
+  fs.writeFileSync(path.join(cfg.reviewsDir, 'r20261204-abcdef.json'), JSON.stringify(rec))
+  fs.writeFileSync(cfg.resolutionsFile, JSON.stringify({ review_id: 'r20261204-abcdef', stats: { fixed: 1 }, items: [{ id: 'F1', action: 'fixed', change: 'ok' }], needs_human: [] }) + '\n')
+  const r = recordReviewView(cfg, {})
+  assert.equal(r.ok, true)
+  assert.equal(r.review_id, 'r20261204-abcdef')
+  assert.equal(r.resolution.stats.fixed, 1)
+  assert.equal(recordReviewView(cfg, { review_id: 'r20261204-ffffff' }).ok, false)
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)
