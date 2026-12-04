@@ -2,9 +2,33 @@
 
 [中文文档](#中文文档)
 
+> 本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
+
+**Install this and every deliverable you ship gets a second opinion from a different model family** — the `ai_review` tool hands your code/docs/plans to an independent judge that finds real bugs you missed, before your users do.
+
 A DSH local plugin: the `ai_review` tool — **hand your deliverables to a different model family for independent acceptance review and a second opinion**.
 
 Core insight: different models have different blind spots. After the author finishes code/docs/a plan, an independent reviewer model with a fresh context picks it apart under a unified protocol — powered by a rubric, line-numbered evidence, deterministic quote verification, and a structured output contract.
+
+## Install
+
+**Option 1: npm (recommended)**
+
+Published on npm, so it installs with one command:
+
+```cmd
+dsh plugin --profile web add dsh-ai-review
+```
+
+You can also install straight from GitHub:
+
+```cmd
+dsh plugin --profile web add github:lmx494/dsh-ai-review
+```
+
+**Option 2: local development**
+
+Place the plugin in `~/.dsh/local-plugins/dsh-ai-review/` and enable it in the DSH plugin config (`cordis.patch.yml` is included), or link it into the profile's `package.json`.
 
 ## What it does
 
@@ -23,10 +47,6 @@ Core insight: different models have different blind spots. After the author fini
 - **Record card** `ai_review_record({review_id?})`: read-only. Assembles the stored review and adoption declaration into one compact card — pass-1 findings, pass-2 adjudication, retained/withdrawn items, who fixed what, what still needs human review. Pure code, no model call, no network
 - **Adoption declaration** `ai_review_resolve({review_id, items})`: the author declares `fixed / partially_fixed / not_fixed / disputed` per finding id (F1, F2…; withdrawn items W1…). No model call; `not_fixed`/`disputed` items are flagged "needs human review" and recorded as `source: 'author_claim'`, `human_reviewed: false`
 - Advisory only: never modifies the reviewed object
-
-## Install
-
-Local plugin: place in `~/.dsh/local-plugins/dsh-ai-review/` and enable in DSH plugin config (`cordis.patch.yml` is included).
 
 ## Configuration
 
@@ -84,9 +104,31 @@ npm test   # 64 offline tests with injected mock chat, no network
 
 # 中文文档
 
+**装上它，你交付的每一份代码/文档/方案都会先被另一个模型家族的裁判挑一遍错**——真 bug 在用户发现之前先被发现。
+
 DSH 本地插件：`ai_review` 工具——**把交付物交给异源模型做独立验收与第二意见审查**。
 
 核心洞察：不同模型盲点不同。执行者写完代码/文档/方案后，召唤一个独立上下文的异源模型按统一协议挑错——靠的是 rubric + 带行号完整证据 + 确定性原文核验 + 结构化输出契约。
+
+## 安装
+
+**方式一：npm（推荐）**
+
+已发布到 npm，一条命令装好：
+
+```cmd
+dsh plugin --profile web add dsh-ai-review
+```
+
+也可以直接从 GitHub 装：
+
+```cmd
+dsh plugin --profile web add github:lmx494/dsh-ai-review
+```
+
+**方式二：本地开发**
+
+放到 `~/.dsh/local-plugins/dsh-ai-review/` 并在 DSH 插件配置中启用（`cordis.patch.yml` 已备好），或 link 进 profile 的 `package.json`。
 
 ## 它做什么
 
@@ -105,10 +147,6 @@ DSH 本地插件：`ai_review` 工具——**把交付物交给异源模型做�
 - **记录卡片** `ai_review_record({review_id?})`：只读。把存档与采纳声明拼成一张紧凑卡片——第一遍 findings、第二遍裁决、保留/撤销的条目、谁改了什么、哪些仍待人工复核。纯代码拼接，不调模型、不联网
 - **采纳声明** `ai_review_resolve({review_id, items})`：执行方按 finding id（F1、F2…，被撤销项 W1…）声明 `fixed / partially_fixed / not_fixed / disputed`。不调模型；不改不写的必须给理由；未修改、有异议的条目标为"需要人工复核"，记录标 `source: 'author_claim'`、`human_reviewed: false`
 - 只给意见，不执行：永不修改被审对象
-
-## 安装
-
-本地插件，放到 `~/.dsh/local-plugins/dsh-ai-review/` 并在 DSH 插件配置中启用（`cordis.patch.yml` 已备好）。
 
 ## 配置
 
