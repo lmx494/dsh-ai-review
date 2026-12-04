@@ -125,6 +125,15 @@ Type `/review <judge-model> <task>` in the input box: the execution model finish
 
 [DESIGN.md](./DESIGN.md) — data flow, output contract, evidence budgets, model-family isolation, read-only lookup guardrails, and anti-hallucination verification.
 
+## Review stats
+
+```bash
+node scripts/review-stats.mjs            # human-readable
+node scripts/review-stats.mjs --json     # machine-readable
+```
+
+Reads `~/.dsh/ai-review/history.jsonl` and `resolutions.jsonl` and reports how many reviews ran, how many findings the judge raised, how many survived plan adjudication, and the **adoption rate** — `fixed` findings over findings the author actually declared on. `partially_fixed` does not count toward the numerator; withdrawn-by-plan findings are not in the denominator. Read-only: it never touches your review records.
+
 ## Tests
 
 ```bash
@@ -255,6 +264,15 @@ ai_review({
 ## 设计文档
 
 [DESIGN.md](./DESIGN.md)——数据流、输出契约、证据预算、模型家族隔离、只读补证护栏与反幻觉核验机制。
+
+## 审查统计
+
+```bash
+node scripts/review-stats.mjs            # 人读格式
+node scripts/review-stats.mjs --json     # 机读格式
+```
+
+读 `~/.dsh/ai-review/history.jsonl` 与 `resolutions.jsonl`，报审查次数、裁判提出的问题数、plan 裁决后的保留数，以及**采纳率**——已修 ÷ 执行方实际声明处理的条目。部分修不计入分子，被 plan 撤销的条目不进分母。只读，不动你的审查记录。
 
 ## 测试
 

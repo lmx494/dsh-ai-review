@@ -20,12 +20,14 @@
     "index.js",
     "client.js",
     "lib/",
+    "scripts/",
     "cordis.patch.yml",
     "README.md",
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node test/run.mjs"
+    "test": "node test/run.mjs",
+    "stats": "node scripts/review-stats.mjs"
   },
   "dsh": {
     "bundle": {
