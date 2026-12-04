@@ -33,7 +33,7 @@ import { toLosslessJson } from './lib/json-util.js'
 
 export const name = 'ai-review'
 export const version = createRequire(import.meta.url)('./package.json').version
-export const inject = ['tools']
+export const inject = ['tools', 'webServer']
 
 const NEW_DIR = path.join(os.homedir(), '.dsh', 'ai-review')
 
@@ -324,8 +324,9 @@ export function apply(ctx, config) {
     }
     const disposeRoute = ctx.webServer.register({ kind: 'prefix', path: '/ai-review', handler }, 'dsh-ai-review: 记录面板 API')
     ctx.logger?.info?.('ai-review: /ai-review API registered')
-    return () => disposeRoute?.()
+    try { ctx.logger?.info?.('ai-review: prefixes ' + JSON.stringify([...ctx.webServer.prefixes.keys()])) } catch { /* ok */ }
+    if (typeof ctx.on === 'function') ctx.on('dispose', () => { try { disposeRoute?.() } catch { /* ok */ } })
   } catch (e) {
-    ctx.logger?.warn?.('ai-review: webServer 注册失败 ' + String(e).slice(0, 200))
+    ctx.logger?.warn?.('ai-review: webServer 注册失败 ' + String(e?.stack || e).slice(0, 300))
   }
 }
