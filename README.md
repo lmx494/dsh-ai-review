@@ -30,6 +30,37 @@ dsh plugin --profile web add github:lmx494/dsh-ai-review
 
 Place the plugin in `~/.dsh/local-plugins/dsh-ai-review/` and enable it in the DSH plugin config (`cordis.patch.yml` is included), or link it into the profile's `package.json`.
 
+## Two-minute start
+
+1. Install it (command above) and restart DSH.
+2. Point it at an OpenAI-compatible endpoint — the built-in gateway (`http://127.0.0.1:8326/v1`) is the default, any other works too. Put the key in `~/.dsh/ai-review/settings.json`:
+
+```json
+{
+  "baseUrl": "http://127.0.0.1:8326/v1",
+  "apiKeyFile": "~/.dsh/openai-gateway/api-key",
+  "reviewerModel": "<a model from a different family than the one writing the code>"
+}
+```
+
+3. Write a task in the input box and ask for a review, for example:
+
+```
+/review <judge-model> 给 src/pid.c 写一份 PID 模块，并审查它
+```
+
+The execution model writes the code first, then hands it to the named judge model. You get a structured verdict — and the code you just wrote is never touched by the reviewer.
+
+4. After fixing what matters, declare what you did:
+
+```
+ai_review_resolve({review_id, items: [{id: "F1", action: "fixed", change: "added the null check"}, {id: "F2", action: "not_fixed", reason: "intentional: the caller guarantees non-null"}]})
+```
+
+Items you did not fix are flagged for human review. `ai_review_record` shows the whole record at any time.
+
+Nothing else to configure. `reviewerModel` is the only field you really need.
+
 ## What it does
 
 - `ai_review({goal, files, plan?, diff?, focus?, must_have?, model?, author_model?, root_dir?, lookup?, panel?})`
@@ -129,6 +160,37 @@ dsh plugin --profile web add github:lmx494/dsh-ai-review
 **方式二：本地开发**
 
 放到 `~/.dsh/local-plugins/dsh-ai-review/` 并在 DSH 插件配置中启用（`cordis.patch.yml` 已备好），或 link 进 profile 的 `package.json`。
+
+## 两分钟上手
+
+1. 装上（上面的命令），重启 DSH。
+2. 指向一个 OpenAI 兼容端点——DSH 内置网关（`http://127.0.0.1:8326/v1`）是默认值，换成别的也行。密钥写进 `~/.dsh/ai-review/settings.json`：
+
+```json
+{
+  "baseUrl": "http://127.0.0.1:8326/v1",
+  "apiKeyFile": "~/.dsh/openai-gateway/api-key",
+  "reviewerModel": "<选一个和写代码的模型不同家族的模型>"
+}
+```
+
+3. 在输入框里写任务并要求审查，例如：
+
+```
+/review <裁判模型> 给 src/pid.c 写一份 PID 模块，并审查它
+```
+
+执行模型先把代码写完，再把它交给指定裁判模型。你拿到的是结构化结论——**你刚写的代码不会被裁判改动**。
+
+4. 改完之后声明处理结果：
+
+```
+ai_review_resolve({review_id, items: [{id: "F1", action: "fixed", change: "补了空指针检查"}, {id: "F2", action: "not_fixed", reason: "有意为之：调用方保证非空"}]})
+```
+
+没改的条目标为待人工复核。随时用 `ai_review_record` 看完整记录。
+
+不用再配别的，`reviewerModel` 是唯一真正需要的字段。
 
 ## 它做什么
 
