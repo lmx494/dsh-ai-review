@@ -2,6 +2,8 @@
 
 [中文文档](#中文文档)
 
+> This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
+
 > 本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
 
 **Install this and every deliverable you ship gets a second opinion from a different model family** — the `ai_review` tool hands your code/docs/plans to an independent judge that finds real bugs you missed, before your users do.
