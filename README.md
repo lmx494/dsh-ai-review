@@ -119,7 +119,7 @@ ai_review({
 
 ## Usage convention
 
-Type `/review <judge-model> <task>` in the input box: the execution model finishes the task first, then submits its output to the named judge model for independent review. This slash convention is triggered via the prompt rules in section 7 of `~/.dsh/AGENTS.md` — it is not a plugin-level command.
+Type `/review <judge-model> <task>` in the input box: the execution model finishes the task first, then submits its output to the named judge model for independent review. The plugin registers this slash command itself (`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`); the handler steers the current agent with the review request instead of running a review directly. Use `auto` (or omit the model) to fall back to the configured default route.
 
 ## Design doc
 
@@ -137,7 +137,7 @@ Reads `~/.dsh/ai-review/history.jsonl` and `resolutions.jsonl` and reports how m
 ## Tests
 
 ```bash
-npm test   # 64 offline tests with injected mock chat, no network
+npm test   # 80 offline tests with injected mock chat, no network
 ```
 
 ---
@@ -259,7 +259,7 @@ ai_review({
 
 ## 使用约定
 
-输入框写 `/review <裁判模型> <任务>`：执行模型完成任务后把产出送指定裁判模型独立审查。该斜杠指令依赖 `~/.dsh/AGENTS.md` 第七节的提示词约定触发 agent 调用 `ai_review`，并非插件代码层注册的独立命令。
+输入框写 `/review <裁判模型> <任务>`：执行模型完成任务后把产出送指定裁判模型独立审查。该斜杠命令由插件自己注册（`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`），handler 用 steer 把审查请求交给当前 agent，不直接发起审查；裁判模型写 `auto` 或留空则走插件默认路由。
 
 ## 设计文档
 
@@ -277,5 +277,5 @@ node scripts/review-stats.mjs --json     # 机读格式
 ## 测试
 
 ```bash
-npm test   # 64 项离线测试，注入 mock chat，不碰网络
+npm test   # 80 项离线测试，注入 mock chat，不碰网络
 ```

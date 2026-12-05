@@ -1,8 +1,19 @@
 # Changelog
 
+## [0.10.1] - 2026-12-05
+
+### Docs
+
+- README 里 `/review` 的说明与实现对不上：原文写「依赖 `~/.dsh/AGENTS.md` 第七节的提示词约定触发……并非插件代码层注册的独立命令」，但插件自己就注册了这个斜杠命令（`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`）。改成如实描述，并说明 `auto`/留空走默认路由
+- README 的离线测试数从 64 改成 80（0.10.0 已把测试从 68 项加到 80 项，README 当时没跟上）
+- 代码未改，npm 上的行为与 0.10.0 完全一致
+
 ## [0.10.0] - 2026-12-05
 
-面板接口改为走宿主准入检查。
+新增 `/review` 斜杠命令，面板接口改走宿主准入检查。
+
+- `/review <裁判模型> <任务>`：插件自己注册的斜杠命令（`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`），handler 用 `agent.steer` 把审查请求交给当前 agent；首段写 `auto`/`-`/`default` 或留空则走插件默认路由。命令名不带斜杠、全部小写
+- 面板接口改为走宿主准入检查
 
 - 原因：路由挂在 `/ai-review/api/*` 长前缀下，webServer 最长前缀优先命中，**根本走不到宿主 `/api` 的准入检查**；原来的自建围栏只查 Host loopback + Origin 同源，未登录的浏览器只要同源就能读到审查记录
 - 新增 `lib/trust.js`：`createRequestGate()` 优先用宿主 `connection.admit`（老宿主退回 `requestRejection`），宿主调用抛错一律 503 不放行（fail-closed），没有 connection 服务时才退回自建围栏
