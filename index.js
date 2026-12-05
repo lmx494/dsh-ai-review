@@ -30,6 +30,7 @@ import { readHistoryStats, recordReview } from './lib/history.js'
 import { renderRecordCard, renderResolution, renderReview } from './lib/render.js'
 import { listReviewSummaries, recordReviewView, resolveReview } from './lib/resolve.js'
 import { toLosslessJson } from './lib/json-util.js'
+import { createRequestGate } from './lib/trust.js'
 
 export const name = 'ai-review'
 export const version = createRequire(import.meta.url)('./package.json').version
@@ -214,6 +215,9 @@ const RESOLVE_TOOL = {
 
 /* ============================== 面板 API（/ai-review/api/*） ============================== */
 
+/* 准入：宿主 connection 服务优先，没有则用复刻围栏（见 lib/trust.js）。
+ * 下面这两个函数是**旧围栏**，只在宿主没有 connection 服务时才兜底用到，
+ * 保留它们是因为它们同时是"结构化围栏"的实现细节（hostAllowed/originOk）。 */
 const HOST_RE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
 function hostAllowed(req) { return HOST_RE.test(String(req.headers?.host || '')) }
 function originOk(req) {
@@ -229,11 +233,21 @@ function json(res, code, body) {
   } catch { /* 连接已断开 */ }
 }
 
+/** 当前请求闸门（apply 时建立；未建立时为 undefined，handleApi 退回复刻围栏）。 */
+let GATE = null
+
 async function handleApi(req, res, pathname, search) {
   try {
-    if (!hostAllowed(req)) return json(res, 403, { ok: false, error: 'forbidden: untrusted host' })
-    if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req)) {
-      return json(res, 403, { ok: false, error: 'forbidden: cross-origin' })
+    // 宿主准入优先：连同宿主的浏览器登录 cookie 一起判。
+    // 没有 connection 服务的老宿主/桌面内嵌宿主，退回复刻围栏。
+    if (GATE) {
+      const denied = GATE.check(req)
+      if (denied) return json(res, denied.status, { ok: false, error: denied.error })
+    } else {
+      if (!hostAllowed(req)) return json(res, 403, { ok: false, error: 'forbidden: untrusted host' })
+      if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req)) {
+        return json(res, 403, { ok: false, error: 'forbidden: cross-origin' })
+      }
     }
     if (pathname === '/api/records') {
       return json(res, 200, { ok: true, records: listReviewSummaries(CURRENT) })
@@ -315,6 +329,10 @@ export function apply(ctx, config) {
   }, 'ai-review: record tool')
   // 面板 API（fail-open：没有 webServer 就只保留工具）
   try {
+    // 准入闸门：优先用宿主的 connection 服务（同一把尺子 + 浏览器登录 cookie）。
+    GATE = createRequestGate(ctx, (d) => {
+      ctx.logger?.warn?.(`ai-review: 请求被拒 status=${d.status} source=${d.source}`)
+    })
     const handler = async (req, res) => {
       const u = new URL(req.url, 'http://127.0.0.1')
       // 宿主可能挂成 /api/ai-review/api/x、/ai-review/api/x 或 /api/x，逐层去掉已知前缀
@@ -325,8 +343,16 @@ export function apply(ctx, config) {
     const disposeRoute = ctx.webServer.register({ kind: 'prefix', path: '/ai-review', handler }, 'dsh-ai-review: 记录面板 API')
     ctx.logger?.info?.('ai-review: /ai-review API registered')
     try { ctx.logger?.info?.('ai-review: prefixes ' + JSON.stringify([...ctx.webServer.prefixes.keys()])) } catch { /* ok */ }
-    if (typeof ctx.on === 'function') ctx.on('dispose', () => { try { disposeRoute?.() } catch { /* ok */ } })
+    if (typeof ctx.on === 'function') {
+      ctx.on('dispose', () => {
+        try { disposeRoute?.() } catch { /* ok */ }
+        try { GATE?.dispose?.() } catch { /* ok */ }
+        GATE = null
+      })
+    }
   } catch (e) {
     ctx.logger?.warn?.('ai-review: webServer 注册失败 ' + String(e?.stack || e).slice(0, 300))
+    try { GATE?.dispose?.() } catch { /* ok */ }
+    GATE = null
   }
 }

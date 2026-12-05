@@ -13,6 +13,7 @@ import { applyAdjudication, checkPlanDeclaration, parseAdjudication } from '../l
 import { renderRecordCard, renderResolution, renderReview } from '../lib/render.js'
 import { evaluateResolution, listReviewSummaries, recordReviewView, resolveReview } from '../lib/resolve.js'
 import { toLosslessJson } from '../lib/json-util.js'
+import { createRequestGate, structuralRejection, admissionFacts } from '../lib/trust.js'
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-review-test-'))
 let passed = 0, failed = 0
@@ -909,6 +910,81 @@ t('listReviewSummaries: 时间倒序 + 采纳统计 + 待复核计数', () => {
   assert.equal(rows[0].adopted.fixed, 1)
   assert.equal(rows[0].needs_human, 1)
   assert.equal(rows[1].adopted, null)
+})
+
+/* ---------------- 准入闸门（lib/trust.js） ---------------- */
+const req = (headers, method = 'GET') => ({ method, headers, url: '/ai-review/api/records', socket: {} })
+
+t('structuralRejection: loopback + 无 Origin 放行', () => {
+  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802' })), undefined)
+  assert.equal(structuralRejection(req({ host: 'localhost:52802' })), undefined)
+})
+t('structuralRejection: 非 loopback Host 拒（防 DNS rebinding）', () => {
+  assert.equal(structuralRejection(req({ host: 'evil.example.com' })), 403)
+  assert.equal(structuralRejection(req({ host: 'localhost.evil.com' })), 403)
+})
+t('structuralRejection: cross-site 标记与跨域 Origin 拒，同源放行', () => {
+  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802', 'sec-fetch-site': 'cross-site' })), 403)
+  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802', origin: 'http://evil.example.com' })), 403)
+  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802', origin: 'http://127.0.0.1:52802' })), undefined)
+})
+t('structuralRejection: Chrome 151+ loopback Origin 不带端口仍放行', () => {
+  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802', origin: 'http://127.0.0.1' })), undefined)
+})
+t('structuralRejection: Origin: null 拒（不透明来源）', () => {
+  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802', origin: 'null' })), 403)
+})
+t('structuralRejection: 宿主声明的 trustedHosts 权威放行', () => {
+  assert.equal(structuralRejection(req({ host: 'lab.example.com:8080' }), ['lab.example.com:8080']), undefined)
+  assert.equal(structuralRejection(req({ host: 'lab.example.com:9090' }), ['lab.example.com:8080']), 403)
+})
+t('admissionFacts: url 是按 Host 拼出的绝对地址', () => {
+  const facts = admissionFacts(req({ host: '127.0.0.1:52802' }))
+  assert.equal(facts.method, 'GET')
+  assert.equal(facts.url, 'http://127.0.0.1:52802/ai-review/api/records')
+})
+
+/** 造一个假宿主：只提供 inject/get，够 createRequestGate 用。 */
+function fakeCtx(connection) {
+  return {
+    inject(names, cb) {
+      const scope = cb({ get: () => connection })
+      return { dispose: () => { scope?.() } }
+    },
+    get: () => connection,
+  }
+}
+
+t('createRequestGate: 用宿主 admit 的判定（401/403/放行）', () => {
+  const gate = createRequestGate(fakeCtx({ admit: () => ({ rejection: 401 }) }))
+  assert.equal(gate.check(req({ host: '127.0.0.1:52802' })).status, 401)
+  const gate2 = createRequestGate(fakeCtx({ admit: () => ({ rejection: 403 }) }))
+  assert.equal(gate2.check(req({ host: '127.0.0.1:52802' })).status, 403)
+  const gate3 = createRequestGate(fakeCtx({ admit: () => ({ peer: { id: 'p' } }) }))
+  assert.equal(gate3.check(req({ host: '127.0.0.1:52802' })), undefined)
+})
+t('createRequestGate: 老宿主 requestRejection 的裸状态码', () => {
+  const gate = createRequestGate(fakeCtx({ requestRejection: () => 401 }))
+  assert.equal(gate.check(req({ host: '127.0.0.1:52802' })).status, 401)
+  const gate2 = createRequestGate(fakeCtx({ requestRejection: () => undefined }))
+  assert.equal(gate2.check(req({ host: '127.0.0.1:52802' })), undefined)
+})
+t('createRequestGate: 宿主判定抛错 → 503 不放行（fail-closed）', () => {
+  const gate = createRequestGate(fakeCtx({ admit: () => { throw new Error('boom') } }))
+  assert.equal(gate.check(req({ host: '127.0.0.1:52802' })).status, 503)
+})
+t('createRequestGate: 没有 connection 服务时退回复刻围栏', () => {
+  const gate = createRequestGate(fakeCtx(undefined))
+  assert.equal(gate.check(req({ host: 'evil.example.com' })).status, 403)
+  assert.equal(gate.check(req({ host: '127.0.0.1:52802' })), undefined)
+})
+t('createRequestGate: 诊断回调只拿到固定字段', () => {
+  const seen = []
+  const gate = createRequestGate(fakeCtx({ admit: () => ({ rejection: 403 }) }), d => seen.push(d))
+  gate.check(req({ host: '127.0.0.1:52802', cookie: 'secret' }))
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].status, 403)
+  assert.equal(JSON.stringify(seen[0]).includes('secret'), false)
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)

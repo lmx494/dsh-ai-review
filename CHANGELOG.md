@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0] - 2026-12-05
+
+面板接口改为走宿主准入检查。
+
+- 原因：路由挂在 `/ai-review/api/*` 长前缀下，webServer 最长前缀优先命中，**根本走不到宿主 `/api` 的准入检查**；原来的自建围栏只查 Host loopback + Origin 同源，未登录的浏览器只要同源就能读到审查记录
+- 新增 `lib/trust.js`：`createRequestGate()` 优先用宿主 `connection.admit`（老宿主退回 `requestRejection`），宿主调用抛错一律 503 不放行（fail-closed），没有 connection 服务时才退回自建围栏
+- 准入判定必须在声明了 `connection` registry 的 context 里读取（否则 `admit` 抛错 → 全部 403，这是 dshmarket issue #1299 记过的坑）
+- 复刻宿主 `isTrustedApiRequest` 的判定形状：loopback/trustedHosts、cross-site 拒、Origin 同源、`Origin: null` 拒、Chrome 151+ loopback 无端口按 hostname 匹配
+- 实测：未带宿主 cookie 401、跨域 Origin 403、带 cookie 200，与宿主 `/api` 路由行为一致
+- 离线测试 68 → 80 项
+
 ## [0.9.1] - 2026-12-04
 
 修复面板接口 404。
