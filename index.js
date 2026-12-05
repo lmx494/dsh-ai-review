@@ -355,4 +355,48 @@ export function apply(ctx, config) {
     try { GATE?.dispose?.() } catch { /* ok */ }
     GATE = null
   }
+  // slash 命令（fail-open：组合里没有 commands 服务就只保留工具）
+  try {
+    ctx.inject(['commands'], (scoped) => {
+      scoped.effect(() => {
+        const dispose = scoped.commands.register({
+          name: 'review',
+          description: '召唤独立审查：/review <裁判模型|auto> <任务描述>',
+          input: { hint: '<裁判模型或 auto> <任务描述>' },
+          handler: ({ agent, rawInput }) => {
+            const parsed = parseReviewInput(rawInput)
+            if (parsed.error) return { kind: 'error', text: parsed.error }
+            const modelLine = parsed.model
+              ? `model 参数填 "${parsed.model}"（若因与产出方同源被拦截，如实转告，不要静默换模型）。`
+              : 'model 留空，按插件默认路由选裁判。'
+            agent.steer({
+              content: [{ type: 'text', text: [
+                `（插件指令）请立即调用 ai_review 工具审查本会话中以下任务的交付物：${parsed.task}`,
+                `要求：goal 填任务描述；files 从会话上下文挑选该任务对应的交付物（无明确文件时传内联文本）；plan 填本次施工说明（含取舍）；${modelLine}`,
+                '审查返回后按 findings 逐条处理，处理完调用 ai_review_resolve 按 id 声明采纳情况。',
+              ].join('\n') }],
+              source: { kind: 'plugin', plugin: 'ai-review' },
+            })
+            return { kind: 'success', text: `已提交审查请求${parsed.model ? `（裁判：${parsed.model}）` : ''}：${parsed.task.slice(0, 80)}` }
+          },
+        })
+        scoped.logger?.info?.('ai-review: /review command registered')
+        return () => dispose?.()
+      }, 'ai-review: /review command')
+    })
+  } catch (e) {
+    ctx.logger?.warn?.('ai-review: /review 命令注册失败 ' + String(e?.message || e).slice(0, 200))
+  }
+}
+
+/** /review 输入解析："裁判模型 任务"；首段为 auto/-/default 或缺第二段时走默认路由。 */
+export function parseReviewInput(rawInput) {
+  const trimmed = String(rawInput || '').trim()
+  if (!trimmed) return { error: '用法：/review <裁判模型|auto> <任务描述>，例：/review deepseek/deepseek-chat 审查我刚写的登录模块' }
+  const sp = trimmed.search(/\s/)
+  if (sp === -1) return { model: '', task: trimmed }
+  const first = trimmed.slice(0, sp)
+  const rest = trimmed.slice(sp + 1).trim()
+  if (/^(auto|-|default)$/i.test(first)) return { model: '', task: rest }
+  return { model: first, task: rest }
 }
