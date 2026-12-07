@@ -363,20 +363,23 @@ export function apply(ctx, config) {
           name: 'review',
           description: '召唤独立审查：/review <裁判模型|auto> <任务描述>',
           input: { hint: '<裁判模型或 auto> <任务描述>' },
-          handler: ({ agent, rawInput }) => {
+          handler: async ({ agent, rawInput }) => {
             const parsed = parseReviewInput(rawInput)
             if (parsed.error) return { kind: 'error', text: parsed.error }
             const modelLine = parsed.model
               ? `model 参数填 "${parsed.model}"（若因与产出方同源被拦截，如实转告，不要静默换模型）。`
               : 'model 留空，按插件默认路由选裁判。'
-            agent.steer({
+            const createUserMessage = await loadCreateUserMessage()
+            agent.steer(createUserMessage({
               content: [{ type: 'text', text: [
                 `（插件指令）请立即调用 ai_review 工具审查本会话中以下任务的交付物：${parsed.task}`,
                 `要求：goal 填任务描述；files 从会话上下文挑选该任务对应的交付物（无明确文件时传内联文本）；plan 填本次施工说明（含取舍）；${modelLine}`,
                 '审查返回后按 findings 逐条处理，处理完调用 ai_review_resolve 按 id 声明采纳情况。',
               ].join('\n') }],
-              source: { kind: 'plugin', plugin: 'ai-review' },
-            })
+              // 宿主 v4 会话格式只认 producer-owned source：user 或 plugin+form/summary。
+              // 这里要把指令喂给模型执行，故用 kind:'user'（同官方 dsh-plan-mode 的 steer 用法）。
+              source: { kind: 'user' },
+            }))
             return { kind: 'success', text: `已提交审查请求${parsed.model ? `（裁判：${parsed.model}）` : ''}：${parsed.task.slice(0, 80)}` }
           },
         })
@@ -389,14 +392,37 @@ export function apply(ctx, config) {
   }
 }
 
+/** 懒加载宿主的 createUserMessage：仅在 /review 真正触发时才解析宿主包，
+ *  让 `node test/run.mjs` 这类独立环境加载 index.js 时不依赖 @deepseek-ai/dsh-llm。 */
+let _createUserMessage
+async function loadCreateUserMessage() {
+  if (_createUserMessage) return _createUserMessage
+  try {
+    const mod = await import('@deepseek-ai/dsh-llm')
+    _createUserMessage = mod.createUserMessage
+  } catch {
+    // 兜底：宿主缺 dsh-llm 时用原生 uuid 拼一个最小合法 user 消息
+    const { randomUUID } = await import('node:crypto')
+    _createUserMessage = (input) => ({ ...input, role: 'user', id: randomUUID() })
+  }
+  return _createUserMessage
+}
+
 /** /review 输入解析："裁判模型 任务"；首段为 auto/-/default 或缺第二段时走默认路由。 */
 export function parseReviewInput(rawInput) {
   const trimmed = String(rawInput || '').trim()
   if (!trimmed) return { error: '用法：/review <裁判模型|auto> <任务描述>，例：/review deepseek/deepseek-chat 审查我刚写的登录模块' }
-  const sp = trimmed.search(/\s/)
-  if (sp === -1) return { model: '', task: trimmed }
+  if (/^(auto|-|default)$/i.test(trimmed)) return { error: '只写了 auto，缺少任务描述。正确写法：/review auto <任务描述>' }
+  const sp = trimmed.search(/\s/)//匹配第一个空格
+  if (sp === -1) {
+    // 没空格但开头长得像模型 ID（provider/model 形态后紧跟非 ASCII）→ 大概率是忘了分隔空格
+    const glued = trimmed.match(/^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+(?=[^\s\x00-\x7F])/)
+    if (glued) return { error: `看起来想指定裁判模型 "${glued[0]}"，但模型和任务之间缺少空格。正确写法：/review ${glued[0]} <任务描述>` }
+    return { model: '', task: trimmed }
+  }
   const first = trimmed.slice(0, sp)
   const rest = trimmed.slice(sp + 1).trim()
+  if (!rest) return { error: `只写了裁判模型 "${first}"，缺少任务描述。正确写法：/review ${first} <任务描述>` }
   if (/^(auto|-|default)$/i.test(first)) return { model: '', task: rest }
   return { model: first, task: rest }
 }

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.10.2] - 2026-12-07
+
+修复 `/review` 在宿主 v4 会话格式下指令不被接受的问题，并给命令输入补三处误用提示。
+
+### Fix
+
+- `/review` 的 steer 消息原来写 `source: { kind: 'plugin', plugin: 'ai-review' }`；宿主 v4 会话格式只认 producer-owned source（`user`，或带 form/summary 的 `plugin`），指令因此被丢掉。改为调用宿主的 `createUserMessage()`，`source` 用 `{ kind: 'user' }`（与官方 dsh-plan-mode 的 steer 用法一致）
+- `createUserMessage` 改为懒加载（`loadCreateUserMessage()`）：只在 `/review` 真正触发时才 `import('@deepseek-ai/dsh-llm')`，`node test/run.mjs` 这类独立环境加载 `index.js` 时不依赖宿主包；宿主缺该模块时退回 `node:crypto` 的 `randomUUID` 拼一个最小合法 user 消息
+- handler 由同步改为 `async`（等待懒加载）
+
+### Change
+
+- `parseReviewInput` 把三处误用从静默兜底改成明确报错：
+  - 只写 `auto`/`-`/`default`、没写任务 → 提示缺少任务描述
+  - 只写了模型名、没写任务 → 提示缺少任务描述
+  - `provider/model` 后直接跟中文（漏了分隔空格）→ 按粘连正则识别出模型名并提示补空格
+- 离线测试 80 项，本次改动未新增测试（`parseReviewInput` 此前也没有测试覆盖）
+
 ## [0.10.1] - 2026-12-05
 
 ### Docs
