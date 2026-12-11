@@ -51,7 +51,7 @@ Place the plugin in `~/.dsh/local-plugins/dsh-ai-review/` and enable it in the D
 /review <judge-model> 给 src/pid.c 写一份 PID 模块，并审查它
 ```
 
-The execution model writes the code first, then hands it to the named judge model. You get a structured verdict — and the code you just wrote is never touched by the reviewer.
+The judge model is resolved against the gateway's model catalog (longest-prefix match). If its name contains spaces, wrap it in quotes so it isn't split into separate arguments, e.g. `/review "Qwen 3.8 Max" 审查这份代码`. The execution model writes the code first, then hands it to the named judge model. You get a structured verdict — and the code you just wrote is never touched by the reviewer.
 
 4. After fixing what matters, declare what you did:
 
@@ -76,7 +76,7 @@ Nothing else to configure. `reviewerModel` is the only field you really need.
 - **Optional dual-model Panel**: only when the caller explicitly passes `panel: true` (i.e. the user asked for it) — two different-family judges run concurrently and results merge with `consensus` / `single_model` labels. It never turns on by itself; cost roughly doubles
 - **Lightweight history**: review metric summaries append to `~/.dsh/ai-review/history.jsonl` (no source code); each successful review also saves `~/.dsh/ai-review/reviews/<review_id>.json` (finding summaries and quotes, ≤120 chars) for adoption lookups by id
 - **Readable process view**: tool output leads with a record view assembled from stored fields (pass-1 blind verdict → pass-2 adjudication → kept/withdrawn items with reasons), followed by the full JSON. No model prose is inserted into the view
-- **Record panel** (DSH web client): a "审查记录" button above the composer and in the sidebar opens a read-only list of past reviews — verdict, finding counts, adoption state and items needing human review — with a detail page rendered from the stored record (same `renderRecordCard` output). Served by `/ai-review/api/records` and `/ai-review/api/record`; access goes through the host's own admission check (`connection.admit`), so an unauthenticated browser request gets 401 and a cross-origin one 403 — same as the host's own `/api` routes. Records can quote reviewed document content, so the check is fail-closed and there is no weaker fallback fence: a host with no `connection` service gets 403, a host check that throws or returns no verdict gets 503, and an older host that only exposes `requestRejection` (pass/fail, no identity) gets 503 as well. Requires DSH ≥ 0.2.3
+- **Record panel** (DSH web client): a "审查记录" button above the composer and in the sidebar opens a list of past reviews — verdict, finding counts, adoption state and items needing human review — with a detail page rendered from the stored record (same `renderRecordCard` output). List entries can be deleted (click once to arm a confirmation state, click again to confirm — deletions are irreversible). Served by `/ai-review/api/records`, `/ai-review/api/record` and `POST /ai-review/api/records/delete`; all three go through the host's own admission check (`connection.admit`), so an unauthenticated browser request gets 401 and a cross-origin one 403 — same as the host's own `/api` routes. Records can quote reviewed document content, so the check is fail-closed and there is no weaker fallback fence: a host with no `connection` service gets 403, a host check that throws or returns no verdict gets 503, and an older host that only exposes `requestRejection` (pass/fail, no identity) gets 503 as well. Requires DSH ≥ 0.2.3
 - **Record card** `ai_review_record({review_id?})`: read-only. Assembles the stored review and adoption declaration into one compact card — pass-1 findings, pass-2 adjudication, retained/withdrawn items, who fixed what, what still needs human review. Pure code, no model call, no network
 - **Adoption declaration** `ai_review_resolve({review_id, items})`: the author declares `fixed / partially_fixed / not_fixed / disputed` per finding id (F1, F2…; withdrawn items W1…). No model call; `not_fixed`/`disputed` items are flagged "needs human review" and recorded as `source: 'author_claim'`, `human_reviewed: false`
 - Advisory only: never modifies the reviewed object
@@ -191,7 +191,7 @@ dsh plugin --profile web add github:lmx494/dsh-ai-review
 /review <裁判模型> 给 src/pid.c 写一份 PID 模块，并审查它
 ```
 
-执行模型先把代码写完，再把它交给指定裁判模型。你拿到的是结构化结论——**你刚写的代码不会被裁判改动**。
+裁判模型按网关的模型目录做最长前缀匹配。模型名里带空格时用引号包起来，避免被拆成多个参数，如 `/review "Qwen 3.8 Max" 审查这份代码`。执行模型先把代码写完，再把它交给指定裁判模型。你拿到的是结构化结论——**你刚写的代码不会被裁判改动**。
 
 4. 改完之后声明处理结果：
 
@@ -216,7 +216,7 @@ ai_review_resolve({review_id, items: [{id: "F1", action: "fixed", change: "补�
 - **可选双模型 Panel**：只在调用方显式传 `panel: true`（即用户明确要求）时启用——两个不同家族模型并发审查，按共识度标注 `consensus` / `single_model`。不会自动开启，成本约翻倍
 - **轻量留痕**：默认将审查指标摘要追加写入 `~/.dsh/ai-review/history.jsonl`（不存源码全文）；每次成功审查另存 `~/.dsh/ai-review/reviews/<review_id>.json`（finding 摘要与引文，≤120 字），供采纳声明按 id 查找
 - **过程视图**：工具结果先输出由记录字段拼成的视图（第一遍盲审结论 → 第二遍按 plan 裁决 → 保留/撤销的问题及理由），再附完整 JSON；视图中不插入模型自然语言
-- **记录面板**（DSH 网页客户端）：输入框上方和侧边栏各有一个"审查记录"按钮，点开是只读列表——结论、问题数、采纳状态、待人工复核项，点进去看由 `renderRecordCard` 拼好的详情。数据来自 `/ai-review/api/records` 与 `/ai-review/api/record`，只走宿主自己的会话鉴权（`connection.admit`）：未登录 401、跨域 403；宿主没有 `connection` 服务 403，宿主判定出错或给不出身份 503——鉴权不可用时一律拒绝，没有更弱的兜底围栏（需要 DSH ≥ 0.2.3）
+- **记录面板**（DSH 网页客户端）：输入框上方和侧边栏各有一个"审查记录"按钮，点开是历史审查列表——结论、问题数、采纳状态、待人工复核项，点进去看由 `renderRecordCard` 拼好的详情。列表项可以删除：点一次进入待确认态，再点才真正删除（不可恢复，防误触）。数据来自 `/ai-review/api/records`、`/ai-review/api/record` 与 `POST /ai-review/api/records/delete`，三者都只走宿主自己的会话鉴权（`connection.admit`）：未登录 401、跨域 403；宿主没有 `connection` 服务 403，宿主判定出错或给不出身份 503——鉴权不可用时一律拒绝，没有更弱的兜底围栏（需要 DSH ≥ 0.2.3）
 - **记录卡片** `ai_review_record({review_id?})`：只读。把存档与采纳声明拼成一张紧凑卡片——第一遍 findings、第二遍裁决、保留/撤销的条目、谁改了什么、哪些仍待人工复核。纯代码拼接，不调模型、不联网
 - **采纳声明** `ai_review_resolve({review_id, items})`：执行方按 finding id（F1、F2…，被撤销项 W1…）声明 `fixed / partially_fixed / not_fixed / disputed`。不调模型；不改不写的必须给理由；未修改、有异议的条目标为"需要人工复核"，记录标 `source: 'author_claim'`、`human_reviewed: false`
 - 只给意见，不执行：永不修改被审对象
