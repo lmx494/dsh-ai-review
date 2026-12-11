@@ -85,7 +85,7 @@
 - 面板接口改为走宿主准入检查
 
 - 原因：路由挂在 `/ai-review/api/*` 长前缀下，webServer 最长前缀优先命中，**根本走不到宿主 `/api` 的准入检查**；原来的自建围栏只查 Host loopback + Origin 同源，未登录的浏览器只要同源就能读到审查记录
-- 新增 `lib/trust.js`：`createRequestGate()` 优先用宿主 `connection.admit`（老宿主退回 `requestRejection`），宿主调用抛错一律 503 不放行（fail-closed），没有 connection 服务时才退回自建围栏
+- 新增 `lib/trust.js`：`createRequestGate()` 优先用宿主 `connection.admit`（老宿主退回 `requestRejection`），宿主调用抛错一律 503 不放行（fail-closed），没有 connection 服务时才退回自建围栏（自 0.10.4 起失效：不再退回 `requestRejection` 与自建围栏，只走宿主会话鉴权，见本文顶部 [0.10.4]）
 - 准入判定必须在声明了 `connection` registry 的 context 里读取（否则 `admit` 抛错 → 全部 403，这是 dshmarket issue #1299 记过的坑）
 - 复刻宿主 `isTrustedApiRequest` 的判定形状：loopback/trustedHosts、cross-site 拒、Origin 同源、`Origin: null` 拒、Chrome 151+ loopback 无端口按 hostname 匹配
 - 实测：未带宿主 cookie 401、跨域 Origin 403、带 cookie 200，与宿主 `/api` 路由行为一致
@@ -105,7 +105,7 @@
 - 挂载点：`conversation.composer.dock`（输入框上方）+ `sidebar.footer.action`，按钮"审查记录"
 - 列表：结论、时间、裁判模型、问题数、撤销数、采纳统计（已改/未改/异议/未声明）、待复核数
 - 详情：服务端用 `renderRecordCard` 拼好的记录卡片，只读
-- 新增 HTTP 接口 `/ai-review/api/records`、`/ai-review/api/record?id=`；回环地址 + 同源校验，只读
+- 新增 HTTP 接口 `/ai-review/api/records`、`/ai-review/api/record?id=`；回环地址 + 同源校验，只读（自 0.10.4 起失效：不再用回环地址 + 同源校验，只走宿主会话鉴权，见本文顶部 [0.10.4]）
 - 新增 `listReviewSummaries()`；`package.json` 增加 `./client` 导出与 `dsh.client`
 - 前端 fail-open：任何失败只影响面板，不影响工具与审查流程
 - 离线测试 67 → 68 项
