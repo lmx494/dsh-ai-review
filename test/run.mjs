@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseVerdict, evidenceWindows, buildReviewPrompt, resolveJudgeModel, review } from '../lib/review.js'
+import { parseVerdict, evidenceWindows, buildReviewPrompt, resolveJudgeModel, review, enforceVerdict } from '../lib/review.js'
 import { resolveDiff, resolveFiles, resolvePlan } from '../lib/files.js'
 import { getModelFamily, isSameSource, resolvePanelModels } from '../lib/models.js'
 import { resolveModelId } from '../lib/model-catalog.js'
@@ -12,7 +12,7 @@ import { buildEvidenceIndex, verifyFindings } from '../lib/verify.js'
 import { readHistoryStats, recordReview } from '../lib/history.js'
 import { applyAdjudication, checkPlanDeclaration, parseAdjudication } from '../lib/plan-review.js'
 import { renderRecordCard, renderResolution, renderReview } from '../lib/render.js'
-import { evaluateResolution, listReviewSummaries, recordReviewView, resolveReview } from '../lib/resolve.js'
+import { deleteReviewRecord, evaluateResolution, listReviewSummaries, recordReviewView, resolveReview } from '../lib/resolve.js'
 import { toLosslessJson } from '../lib/json-util.js'
 import { createRequestGate, admissionFacts } from '../lib/trust.js'
 
@@ -241,7 +241,9 @@ await at('review: 小文件全文直进 + 正常 verdict', async () => {
   const chat = mockChat({ verdict: JUDGE_JSON })
   const r = await review(CFG, { goal: 'g', files: ['短代码'] }, { chat })
   assert.equal(r.ok, true)
-  assert.equal(r.verdict, 'approve_with_changes')
+  // fixture 含 high（以及 ERROR→high 别名），A 的语义是"有高危问题不允许宽松结论"
+  assert.equal(r.verdict, 'request_changes')
+  assert.equal(r.meta.verdict_forced, true)
   assert.equal(r.meta.evidence.files, 1)
   assert.equal(r.meta.evidence.evidence_calls, 0)
   assert.equal(r.meta.author_model_declared, false)
@@ -790,6 +792,65 @@ t('resolveReview: 非法 review_id 拒绝（含路径穿越形态）', () => {
   assert.equal(resolveReview(RES_CFG, { review_id: 'r20261203-ffffff', items: [] }).ok, false)
 })
 
+t('deleteReviewRecord: 删存档 + 只清该条采纳声明；再删/非法 id 明确报错', () => {
+  // 先记录删除前的声明行总数，验证"只删目标行，其他行完好"
+  const rowsBefore = fs.readFileSync(RES_CFG.resolutionsFile, 'utf8').split(/\r?\n/).filter(Boolean)
+  const foreignRows = rowsBefore.filter(l => { try { return JSON.parse(l).review_id !== resolvedReviewId } catch { return true } })
+  // 删掉上面 resolveReview 测试留下的记录及其声明
+  const del = deleteReviewRecord(RES_CFG, resolvedReviewId)
+  assert.equal(del.ok, true, JSON.stringify(del))
+  assert.equal(fs.existsSync(path.join(RES_CFG.reviewsDir, resolvedReviewId + '.json')), false, '存档应已删除')
+  const rows = fs.readFileSync(RES_CFG.resolutionsFile, 'utf8').split(/\r?\n/).filter(Boolean)
+  assert.equal(rows.length, rowsBefore.length - 1, '应只减少目标行，不得整文件清空')
+  assert.deepEqual(rows, foreignRows, '其他记录的声明行必须原样保留（含坏行）')
+  // 列表里也不再有
+  assert.equal(listReviewSummaries(RES_CFG).some(r => r.id === resolvedReviewId), false)
+  // 再删 → 找不到
+  const again = deleteReviewRecord(RES_CFG, resolvedReviewId)
+  assert.equal(again.ok, false)
+  assert.match(again.error, /找不到/)
+  // 非法 id 拒绝
+  assert.equal(deleteReviewRecord(RES_CFG, '../../etc/passwd').ok, false)
+  assert.equal(deleteReviewRecord(RES_CFG, '').ok, false)
+})
+
+/* ---------------- A：verdict 与 findings 严重度交叉校正 ---------------- */
+
+t('enforceVerdict: 有 critical/high 或 pass=false 时强制 request_changes', () => {
+  assert.deepEqual(enforceVerdict('approve', null, [{ severity: 'high' }]), { verdict: 'request_changes', forced: true })
+  assert.deepEqual(enforceVerdict('approve_with_changes', null, [{ severity: 'critical' }]), { verdict: 'request_changes', forced: true })
+  assert.deepEqual(enforceVerdict('approve', false, []), { verdict: 'request_changes', forced: true })
+  // 已是 request_changes → 幂等，不标记 forced
+  assert.deepEqual(enforceVerdict('request_changes', null, [{ severity: 'high' }]), { verdict: 'request_changes', forced: false })
+  // 只有 medium/low → 不校正
+  assert.deepEqual(enforceVerdict('approve_with_changes', null, [{ severity: 'medium' }, { severity: 'low' }]), { verdict: 'approve_with_changes', forced: false })
+  assert.deepEqual(enforceVerdict('approve', null, []), { verdict: 'approve', forced: false })
+  // 空/非数组 findings 不抛
+  assert.deepEqual(enforceVerdict('approve', null, null), { verdict: 'approve', forced: false })
+})
+
+await at('review: 单遍审查裁判自报 approve 但列 high → 强制 request_changes 并标 verdict_forced', async () => {
+  const chat = async () => JSON.stringify({
+    verdict: 'approve', confidence: 0.9, pass: null, summary: '看起来没问题',
+    findings: [{ severity: 'high', file: 'x', line: '1', msg: '真实缺陷：空指针', hint: '', evidence: 'x' }],
+  })
+  const r = await review(CFG, { goal: 'g', files: ['x'] }, { chat })
+  assert.equal(r.ok, true)
+  assert.equal(r.verdict, 'request_changes')
+  assert.equal(r.meta.verdict_forced, true)
+  assert.match(String(r.meta.note || ''), /强制改为 request_changes/)
+})
+
+await at('review: 单遍审查裁判自报 approve 且只有 low → 不强制，保持 approve', async () => {
+  const chat = async () => JSON.stringify({
+    verdict: 'approve', confidence: 0.8, pass: null, summary: '好',
+    findings: [{ severity: 'low', file: 'x', line: '1', msg: '小建议', hint: '', evidence: 'x' }],
+  })
+  const r = await review(CFG, { goal: 'g', files: ['x'] }, { chat })
+  assert.equal(r.verdict, 'approve')
+  assert.equal(r.meta.verdict_forced, undefined)
+})
+
 /* ---------------- 0.6.0 plan 必须声明取舍 ---------------- */
 
 t('checkPlanDeclaration: 有取舍 / 无取舍带原因 / 缺失 / 空 / 太简略', () => {
@@ -802,10 +863,63 @@ t('checkPlanDeclaration: 有取舍 / 无取舍带原因 / 缺失 / 空 / 太简�
   assert.equal(checkPlanDeclaration('').ok, false)
 })
 
+t('checkPlanDeclaration: 标题提及"取舍"不再误杀/误放（r20261211 会话回归）', () => {
+  // 标题（含取舍）+ 正文真实声明 → 必须通过（旧版把标题当声明位误杀 6 次）
+  const plan = 'ICBSP AI代码生成使用计划（含取舍）：\n\n1. 目标：判断适用性\n\n3. 取舍：AI可以生成H7集成代码；但放弃STM32F4未验证的CAN路径、DMA timing关键路径'
+  assert.equal(checkPlanDeclaration(plan).ok, true)
+  // 标题（含取舍）但正文没写声明 → 必须拒绝（旧版把"目标"内容当取舍误放）
+  const bad = 'AI审查记录主动输出机制（含取舍）：\n1. 目标：解释为何主动输出\n2. 内容：卡片优先'
+  assert.equal(checkPlanDeclaration(bad).ok, false, '标题提及不算声明，正文无声明段应拒')
+  // 多个声明位：任一合格即过
+  assert.equal(checkPlanDeclaration('权衡：（待补）\n细节略。\n\n取舍：放弃A方案，因为兼容成本高于收益').ok, true)
+  // 英文 trade-offs（括号内提及同中文一样不算，引导写裸标签）
+  assert.equal(checkPlanDeclaration('Trade-offs: chose sync I/O, sacrificing throughput').ok, true)
+  assert.equal(checkPlanDeclaration('Plan (trade-offs): chose sync I/O').ok, false)
+  // markdown 装饰写法（粗体/方括号）同样是声明，不得误杀
+  assert.equal(checkPlanDeclaration('**取舍**：放弃A方案，因为合规成本高于收益').ok, true)
+  assert.equal(checkPlanDeclaration('【取舍】放弃A方案，因为合规成本高于收益').ok, true)
+  assert.equal(checkPlanDeclaration('### 权衡: 放弃同步方案，换取吞吐').ok, true)
+})
+
+t('resolveFiles: JSON 字符串自动归一化为数组；坏 JSON/错误类型给出诊断（r20261211 会话回归）', () => {
+  // 合法 JSON 数组字符串 → 接受
+  const ok = resolveFiles('[{"label":"结果","text":"审查正文"}]')
+  assert.equal(ok.length, 1)
+  assert.equal(ok[0].source, 'inline')
+  assert.equal(resolveFiles('["纯内联"]')[0].source, 'inline')
+  // 以 [ 开头但非法 JSON → 报错指明 JSON 问题
+  assert.throws(() => resolveFiles('[{ "text", "坏json"'), /不是合法 JSON 数组/)
+  // 数字/对象 → 报错带收到的类型
+  assert.throws(() => resolveFiles(42), /收到：.*42|类型 number/)
+  assert.throws(() => resolveFiles(undefined), /必填非空数组/)
+  // 空数组 → 报错区分"空数组"
+  assert.throws(() => resolveFiles([]), /收到：空数组/)
+})
+
+t('model-catalog: 解析失败报错不再教唆静默换路由（r20261211 会话回归）', () => {
+  // 裸名未命中
+  try {
+    resolveModelId(['trae/glm-5.3'], 'nonexistent-model-xyz')
+    assert.fail('应当抛错')
+  } catch (e) {
+    assert.match(e.message, /如实转告用户/)
+    assert.ok(!e.message.includes('请留空 model'), '不得教唆静默留空: ' + e.message)
+    assert.ok(!e.message.includes('请改用裸模型名'), '不得教唆静默换路由: ' + e.message)
+  }
+  // provider 不存在
+  try {
+    resolveModelId(['trae/glm-5.3', 'lobsterai/glm-5.3'], 'Ourfeemodel/GLM-5.3')
+    assert.fail('应当抛错')
+  } catch (e) {
+    assert.match(e.message, /如实转告用户/)
+    assert.match(e.message, /lobsterai\/glm-5\.3/)
+  }
+})
+
 await at('review: plan 没写取舍 → 报错并提示怎么写', async () => {
   await assert.rejects(
     () => review(CFG, { goal: 'g', files: ['x'], plan: '方案：先写测试。' }, { chat: async () => '{}' }),
-    /没有"取舍"声明/,
+    /没有"取舍/,
   )
 })
 
@@ -1046,6 +1160,44 @@ t('parseReviewInput: 任务里的空格与换行原样保留，只 trim 两端',
   const r = parseReviewInput('deepseek/deepseek-chat 审查 A 与 B\n要求：看边界条件')
   assert.equal(r.model, 'deepseek/deepseek-chat')
   assert.equal(r.task, '审查 A 与 B\n要求：看边界条件')
+})
+
+/* ---------------- 模型名含空格：引号消歧 + 目录贪心匹配 ---------------- */
+
+const { splitModelPrefix } = await import('../lib/model-catalog.js')
+const CAT = ['trae/glm-5.3', 'trae/glm-5.3-flash', 'moonshot/kimi-k3.1-pro', 'cline/cline-pass/mimo-v2.6-flash', 'prov/foo bar']
+
+t('splitModelPrefix: 空格模型名按目录最长前缀匹配（GLM 5.3 flash ≈ glm-5.3-flash）', () => {
+  assert.deepEqual(splitModelPrefix(CAT, 'GLM 5.3 flash 修复登录'), { model: 'GLM 5.3 flash', rest: '修复登录' })
+  assert.deepEqual(splitModelPrefix(CAT, 'glm 5.3 修复登录'), { model: 'glm 5.3', rest: '修复登录' })
+})
+
+t('splitModelPrefix: 中文任务不会被吞进模型名', () => {
+  assert.deepEqual(splitModelPrefix(CAT, 'glm-5.3 修复登录模块'), { model: 'glm-5.3', rest: '修复登录模块' })
+})
+
+t('splitModelPrefix: 无命中/无目录 → null（回退旧解析）；只写模型名 rest 为空', () => {
+  assert.equal(splitModelPrefix(CAT, 'gpt-9000 修复登录'), null)
+  assert.equal(splitModelPrefix([], 'glm-5.3 修复登录'), null)
+  assert.deepEqual(splitModelPrefix(CAT, 'glm-5.3'), { model: 'glm-5.3', rest: '' })
+})
+
+t('splitModelPrefix: 完整 id 含空格（prov/foo bar）也能整体切出', () => {
+  assert.deepEqual(splitModelPrefix(CAT, 'prov/foo bar 修复登录'), { model: 'prov/foo bar', rest: '修复登录' })
+})
+
+t('parseReviewInput: 引号包裹的模型名（含空格）→ 显式消歧', () => {
+  assert.deepEqual(parseReviewInput('"GLM 5.3 flash" 修复登录'), { model: 'GLM 5.3 flash', task: '修复登录' })
+  assert.deepEqual(parseReviewInput("'kimi k2.5' 审查X"), { model: 'kimi k2.5', task: '审查X' })
+  const r = parseReviewInput('"GLM 5.3 flash"')
+  assert.ok(r.error.includes('缺少任务描述'), r.error)
+})
+
+t('parseReviewInput: 带目录时空格模型名自动拆对；auto 优先于同名模型', () => {
+  assert.deepEqual(parseReviewInput('GLM 5.3 flash 修复登录', CAT), { model: 'GLM 5.3 flash', task: '修复登录' })
+  assert.deepEqual(parseReviewInput('auto 审查登录', ['trae/auto']), { model: '', task: '审查登录' })
+  const r = parseReviewInput('glm-5.3', CAT) // 只写模型名（含目录）→ 报缺任务并引导引号
+  assert.ok(r.error.includes('缺少任务描述'), r.error)
 })
 
 /** 假宿主：够 apply() 跑完初始化，并抓取注册的 /review 命令。 */

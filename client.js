@@ -3,7 +3,7 @@
  *
  * 挂载点：conversation.composer.dock（输入框上方）+ sidebar.footer.action。
  * 视图：列表（每次审查的结论、条数、采纳情况）→ 详情（服务端用 renderRecordCard 拼好的记录卡片）。
- * 纪律：fail-open；浮层挂 document.body；只读，不修改任何记录。
+ * 纪律：fail-open；浮层挂 document.body；列表项可删除（带确认），其余只读。
  */
 window.__ModuleLoader__.load({
   id: 'dsh-ai-review',
@@ -60,6 +60,10 @@ window.__ModuleLoader__.load({
       '.dsvar-view{white-space:pre-wrap;word-break:break-word;line-height:1.75;font-size:12.5px;',
       'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}',
       '.dsvar-view strong{font-weight:700}',
+      '.dsvar-del{cursor:pointer;border:none;background:transparent;color:var(--dsw-alias-label-tertiary,#5b7288);',
+      'font-size:11px;padding:2px 6px;border-radius:6px;white-space:nowrap}',
+      '.dsvar-del:hover{background:rgba(208,72,63,.12);color:#d0483f}',
+      '.dsvar-del-arm{background:rgba(208,72,63,.14);color:#d0483f;font-weight:600}',
     ].join('')
 
     function injectCss() {
@@ -76,6 +80,17 @@ window.__ModuleLoader__.load({
 
     async function api(path) {
       var res = await fetch(API + path, { headers: { accept: 'application/json' } })
+      var body = await res.json().catch(function () { return {} })
+      if (!res.ok || body.ok === false) throw new Error(body.error || ('HTTP ' + res.status))
+      return body
+    }
+
+    async function apiPost(path, payload) {
+      var res = await fetch(API + path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(payload || {}),
+      })
       var body = await res.json().catch(function () { return {} })
       if (!res.ok || body.ok === false) throw new Error(body.error || ('HTTP ' + res.status))
       return body
@@ -132,6 +147,31 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 两步内联确认：不依赖 window.confirm（部分宿主 webview 禁用原生对话框，confirm 会
+      // 永远返回 undefined 导致删不掉）。点一次进入待确认态，再点才真正删除。
+      var pendingState = React.useState('')
+      var pendingDel = pendingState[0]
+      var setPendingDel = pendingState[1]
+
+      function onDelete(id) {
+        if (pendingDel === id) {
+          setPendingDel('')
+          doDelete(id)
+        } else {
+          setPendingDel(id)
+        }
+      }
+
+      async function doDelete(id) {
+        try {
+          await apiPost('/records/delete', { id: id })
+          if (s.mode === 'detail') patch({ mode: 'list', detail: null, loading: false })
+          await loadList()
+        } catch (e) {
+          patch({ loading: false, error: String(e && e.message || e) })
+        }
+      }
+
       React.useEffect(function () { loadList() }, [])
 
       var body
@@ -161,6 +201,11 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsvar-row' },
             h('span', { className: 'dsvar-goal' }, r.goal || '(无目标)'),
             h('span', { className: 'dsvar-badge' }, VERDICT_LABEL[r.verdict] || r.verdict || '?'),
+            h('button', {
+              className: pendingDel === r.id ? 'dsvar-del dsvar-del-arm' : 'dsvar-del',
+              title: pendingDel === r.id ? '再点一次确认删除（不可恢复）' : '删除这条审查记录',
+              onClick: function (e) { e.stopPropagation(); onDelete(r.id) },
+            }, pendingDel === r.id ? '确认删除' : '删除'),
           ),
           h('div', { className: 'dsvar-meta' },
             h('span', null, r.id),
@@ -177,6 +222,14 @@ window.__ModuleLoader__.load({
         : '审查记录' + (s.records.length ? '（' + s.records.length + '）' : '')
       var actions = []
       if (s.mode === 'detail') {
+        // 详情加载阶段 detail 为 null（见 openDetail），此时不渲染删除按钮，避免读空指针
+        if (s.detail) {
+          actions.push(h('button', {
+            className: pendingDel === s.detail.review_id ? 'dsvar-del dsvar-del-arm' : 'dsvar-del',
+            key: 'del',
+            onClick: function () { onDelete(s.detail.review_id) },
+          }, pendingDel === s.detail.review_id ? '确认删除' : '删除'))
+        }
         actions.push(h('button', { className: 'dsvar-act', key: 'back', onClick: function () { patch({ mode: 'list', detail: null }) } }, '返回'))
       }
       actions.push(h('button', { className: 'dsvar-act', key: 'reload', onClick: loadList }, '刷新'))
@@ -205,7 +258,7 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null,
         h('button', {
           className: 'dsvar-btn',
-          title: '查看审查记录（只读）',
+          title: '查看审查记录',
           onClick: function () { setOpen(true) },
         }, '审查记录'),
         isOpen ? h(Panel, { onClose: function () { setOpen(false) } }) : null,

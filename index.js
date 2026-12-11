@@ -28,9 +28,10 @@ import { chat, Fail } from './lib/llm.js'
 import { review } from './lib/review.js'
 import { readHistoryStats, recordReview } from './lib/history.js'
 import { renderRecordCard, renderResolution, renderReview } from './lib/render.js'
-import { listReviewSummaries, recordReviewView, resolveReview } from './lib/resolve.js'
+import { listReviewSummaries, recordReviewView, resolveReview, deleteReviewRecord } from './lib/resolve.js'
 import { toLosslessJson } from './lib/json-util.js'
 import { createRequestGate, NO_AUTH_MESSAGE } from './lib/trust.js'
+import { getCatalogIds, splitModelPrefix } from './lib/model-catalog.js'
 
 export const name = 'ai-review'
 export const version = createRequire(import.meta.url)('./package.json').version
@@ -224,6 +225,19 @@ function json(res, code, body) {
   } catch { /* 连接已断开 */ }
 }
 
+/** 读 POST 请求体（上限 1MB，防滥用）。 */
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = ''
+    req.on('data', c => {
+      data += c
+      if (data.length > 1e6) { reject(new Error('body too large')); req.destroy() }
+    })
+    req.on('end', () => resolve(data))
+    req.on('error', reject)
+  })
+}
+
 /** 当前请求闸门（apply 时建立；未建立时为 undefined → 一律拒绝）。 */
 let GATE = null
 
@@ -249,6 +263,13 @@ async function handleApi(req, res, pathname, search) {
         view: renderRecordCard(r.record, r.resolution),
         resolution: r.resolution ? { stats: r.resolution.stats, needs_human: r.resolution.needs_human } : null,
       })
+    }
+    if (pathname === '/api/records/delete' && req.method === 'POST') {
+      let body = {}
+      try { body = JSON.parse((await readBody(req)) || '{}') } catch { return json(res, 400, { ok: false, error: '请求体不是合法 JSON' }) }
+      if (!body || typeof body !== 'object') return json(res, 400, { ok: false, error: '请求体应为对象，如 {"id":"r20261211-a1b2c3"}' })
+      const r = deleteReviewRecord(CURRENT, String(body?.id || ''))
+      return json(res, 200, r.ok ? r : { ok: false, error: r.error })
     }
     return json(res, 404, { ok: false, error: 'not found' })
   } catch (e) {
@@ -349,9 +370,9 @@ export function apply(ctx, config) {
         const dispose = scoped.commands.register({
           name: 'review',
           description: '召唤独立审查：/review <裁判模型|auto> <任务描述>',
-          input: { hint: '<裁判模型或 auto> <任务描述>' },
+          input: { hint: '<裁判模型|auto> <任务描述>（模型名含空格加引号："GLM 5.3 flash" 任务）' },
           handler: async ({ agent, rawInput }) => {
-            const parsed = parseReviewInput(rawInput)
+            const parsed = parseReviewInput(rawInput, await getCatalogIds(cfg))
             if (parsed.error) return { kind: 'error', text: parsed.error }
             // 区分裸名与完整 provider/model，避免文案自相矛盾（宿主 AI 会因此困惑跑偏）
             const isBareModel = parsed.model && !parsed.model.includes('/')
@@ -401,12 +422,44 @@ async function loadCreateUserMessage() {
   return _createUserMessage
 }
 
-/** /review 输入解析："裁判模型 任务"；首段为 auto/-/default 或缺第二段时走默认路由。 */
-export function parseReviewInput(rawInput) {
+/**
+ * /review 输入解析："裁判模型 任务"；首段为 auto/-/default 或缺第二段时走默认路由。
+ *
+ * 模型名可含空格，边界识别按优先级：
+ *   1) 引号包裹（"GLM 5.3 flash" 任务）→ 显式消歧，零猜；
+ *   2) 目录贪心（传入 catalogIds 时）→ 最长能命中网关目录的 ASCII 词串为模型名；
+ *   3) 回退 → 按第一个空格切（目录为空/无命中时保持旧行为）。
+ */
+export function parseReviewInput(rawInput, catalogIds = []) {
   const trimmed = String(rawInput || '').trim()
-  if (!trimmed) return { error: '用法：/review <裁判模型|auto> <任务描述>，例：/review deepseek/deepseek-chat 审查我刚写的登录模块' }
+  if (!trimmed) return { error: '用法：/review <裁判模型|auto> <任务描述>，例：/review deepseek/deepseek-chat 审查我刚写的登录模块；模型名含空格用引号：/review "GLM 5.3 flash" 审查X' }
   if (/^(auto|-|default)$/i.test(trimmed)) return { error: '只写了 auto，缺少任务描述。正确写法：/review auto <任务描述>' }
-  const sp = trimmed.search(/\s/)//匹配第一个空格
+  // 1) 引号包裹的模型名：支持含空格的模型名，显式消歧
+  const q = trimmed.match(/^["']([^"'\n]+)["'](\s+([\s\S]*))?$/)
+  if (q) {
+    const model = q[1].trim()
+    const task = (q[3] || '').trim()
+    return task
+      ? { model, task }
+      : { error: `只写了裁判模型 "${model}"，缺少任务描述。正确写法：/review "${model}" <任务描述>` }
+  }
+  // 首个词是 auto/-/default → 默认路由（须在目录贪心之前，防目录里恰好有叫 auto 的模型）
+  const sp = trimmed.search(/\s/)
+  const firstTok = sp === -1 ? trimmed : trimmed.slice(0, sp)
+  if (/^(auto|-|default)$/i.test(firstTok)) {
+    const rest = sp === -1 ? '' : trimmed.slice(sp + 1).trim()
+    return rest
+      ? { model: '', task: rest }
+      : { error: `只写了 ${firstTok}，缺少任务描述。正确写法：/review ${firstTok} <任务描述>` }
+  }
+  // 2) 目录贪心：模型名可含空格（GLM 5.3 flash ≈ 目录里的 glm-5.3-flash），最长前缀命中者为模型名
+  const hit = splitModelPrefix(catalogIds, trimmed)
+  if (hit) {
+    return hit.rest
+      ? { model: hit.model, task: hit.rest }
+      : { error: `只写了裁判模型 "${hit.model}"，缺少任务描述。正确写法：/review "${hit.model}" <任务描述>` }
+  }
+  // 3) 回退：按第一个空格切
   if (sp === -1) {
     // 没空格但开头长得像模型 ID（provider/model 形态后紧跟非 ASCII）→ 大概率是忘了分隔空格
     const glued = trimmed.match(/^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+(?=[^\s\x00-\x7F])/)
@@ -419,9 +472,7 @@ export function parseReviewInput(rawInput) {
       return { error: `只写了裁判模型 "${trimmed}"，缺少任务描述。正确写法：/review ${trimmed} <任务描述>；若这其实是任务，写成：/review auto ${trimmed}` }
     return { model: '', task: trimmed }
   }
-  const first = trimmed.slice(0, sp)
   const rest = trimmed.slice(sp + 1).trim()
-  if (!rest) return { error: `只写了裁判模型 "${first}"，缺少任务描述。正确写法：/review ${first} <任务描述>` }
-  if (/^(auto|-|default)$/i.test(first)) return { model: '', task: rest }
-  return { model: first, task: rest }
+  if (!rest) return { error: `只写了裁判模型 "${firstTok}"，缺少任务描述。正确写法：/review ${firstTok} <任务描述>` }
+  return { model: firstTok, task: rest }
 }
