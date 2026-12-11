@@ -1,5 +1,56 @@
 # Changelog
 
+## [0.10.4] - 2026-12-11
+
+面板 API 的准入改成只有一条路：宿主会话鉴权。审查记录里可能带被审文档的片段，所以鉴权不可用时一律拒绝查阅，不再退回复刻围栏。
+
+### Security
+
+- `lib/trust.js` 删掉自建围栏（Host loopback + Origin 同源）兜底，`index.js` 的 `handleApi` 不再保留 `hostAllowed`/`originOk`。判定只剩宿主 `connection` 一条路：
+  - `connection.admit` 返回 `{ peer }` → 放行（`peer.principal` 就是身份）
+  - 宿主没有 `connection` 服务 → 403（无法确认身份）
+  - 闸门没建立起来 → 503
+  - 宿主判定抛错、或没给出结论 → 503（fail-closed，不放行）
+  - 老宿主（DSH < 0.2.3）只有 `requestRejection`、只给得出"过了/没过"给不出身份 → 503
+- 原因：旧围栏只看 Host/Origin、不看登录，等于默认本机任意进程都能读走全部审查记录
+- `connection` 仍从 `ctx.inject(['connection', 'connection.authentication'], …)` 拿到的 context 读：新宿主的 `admit` 内部要读 `connection.authentication`，读服务的 context 没声明这个 registry 会抛错，围栏把抛错转成拒绝，结果是所有浏览器全部 403（dshmarket issue #1299）
+
+### Changed
+
+- `ai_review` 的 `model` 参数说明改为「可写裸名（插件自动从网关目录解析 provider），或完整 provider/model」
+- `/review` 的 steer 指令区分裸名与完整 id，并要求宿主 AI 原样传入、不要自己猜或改写 provider 前缀
+
+### Test
+
+- 离线测试现为 103 项全绿（`npm test`：注入 mock chat，不联网）。0.10.3 记的 92 项是模型目录与准入改动加入之前的数
+
+## [0.10.3] - 2026-12-07
+
+修复 0.10.2 里一条实际不可达的输入校验分支，并给 0.10.2 引入的 `/review` 改动补上离线测试。
+
+### Fix
+
+- `parseReviewInput`「只写了模型名、没写任务」的提示在 0.10.2 里是死代码：函数开头先 `trim()`，尾部空白已被吃掉，`sp === -1` 必然成立，而那条分支要求 `sp !== -1 && rest === ''`，永远进不去。后果是 `/review deepseek/deepseek-chat` 会把模型 ID 当成任务描述，静默按默认路由去审查一个不存在的目标（白烧一次审查、结论无意义）。改为在 `sp === -1` 分支里用单 token 形态兜住：`/^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/`
+- 该提示同时给出两种解读的正确写法（`/review <model> <任务>` 与 `/review auto <任务>`），因为 `src/index.js` 这类单 token 也可能真是用户想审查的文件；无斜杠的单 token（如 `README.md`）仍按任务处理
+
+### Test
+
+- 离线测试 80 → 92 项。新增 12 条：
+  - `parseReviewInput` 8 条：空输入只回用法；`auto`/`-`/`default`（含大小写与首尾空白）报缺任务；只写模型名报缺任务并给出两种写法；粘连（漏空格）报错；正常拆分与多空格 trim；纯中文无空格整体当任务；任务内空格与换行原样保留；无斜杠单 token 不被新规则误伤
+  - `/review` handler 集成 3 条：断言 steer 消息 `source.kind === 'user'` 且只有 `kind` 一个键（0.10.2 的回归点）、`role`/`id` 形态、指令正文内容；`auto` 时改写「model 留空」；解析失败返回 `error` 且一次都不 steer
+  - `loadCreateUserMessage` 宿主分支 1 条：用 `module.registerHooks` 把 `@deepseek-ai/dsh-llm` 打桩，验证拿到宿主实现时直接用、不再自补 id
+
+### Added（补记：0.10.3 已随包发布，但当时没写进 CHANGELOG）
+
+- `lib/model-catalog.js`：把模型名解析成网关认可的 `provider/model`。裸名自动补 provider；未命中抛 `MODEL_NOT_FOUND` 并列相似候选；带 `/` 时锁定该 provider；目录拉取失败时全部原样透传
+- `lib/review.js`：显式 `model` 与默认路由/panel 的模型都过一遍解析。显式裸名命中多个 provider 时，provider 失败会换同名其他 provider（换 provider 不换模型）；配置驱动的模型解析失败不阻断审查（原样透传），显式 `model` 解析失败则报错
+
+### Fixed（同上）
+
+- `client.js`：记录面板浮层改用 `ReactDOM.createPortal(overlay, document.body)`。插槽祖先的 `transform` 会让 `position: fixed` 相对插槽而不是视口，面板被挤在底部
+
+> 0.10.3 是从未提交的工作区直接 `npm publish` 的（npm 记录的 gitHead `9c89897` 的树里没有这些改动），所以仓库到 0.10.4 才与已发布内容对齐。
+
 ## [0.10.2] - 2026-12-07
 
 修复 `/review` 在宿主 v4 会话格式下指令不被接受的问题，并给命令输入补三处误用提示。

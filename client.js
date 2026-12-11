@@ -11,6 +11,10 @@ window.__ModuleLoader__.load({
     var module = { exports: {} }
     var React = require('react')
     var h = React.createElement
+    // react-dom 由宿主 staticModules 暴露（见宿主 qJ() 注册表）。用 createPortal 把
+    // 浮层挂到 document.body，避免插槽祖先的 transform 把 position:fixed 困在底部。
+    var ReactDOM
+    try { ReactDOM = require('react-dom') } catch (e) { ReactDOM = null }
 
     var API = '/ai-review/api'
     var inject = ['slots']
@@ -178,7 +182,7 @@ window.__ModuleLoader__.load({
       actions.push(h('button', { className: 'dsvar-act', key: 'reload', onClick: loadList }, '刷新'))
       actions.push(h('button', { className: 'dsvar-act', key: 'close', onClick: props.onClose }, '关闭'))
 
-      return h('div', { id: 'dsvar-root', className: 'on' },
+      var overlay = h('div', { id: 'dsvar-root', className: 'on' },
         h('div', { className: 'dsvar-mask', onClick: props.onClose }),
         h('div', { className: 'dsvar-panel', onClick: function (e) { e.stopPropagation() } },
           h('div', { className: 'dsvar-head' },
@@ -187,6 +191,8 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'dsvar-body' }, body),
         ))
+      // 挂到 body：让 position:fixed 相对视口，面板居中 + 遮罩全屏，不再被插槽容器困在底部。
+      return ReactDOM && ReactDOM.createPortal ? ReactDOM.createPortal(overlay, document.body) : overlay
     }
 
     /* ------------------------------------------------------------ 挂载 */

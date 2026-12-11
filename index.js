@@ -30,7 +30,7 @@ import { readHistoryStats, recordReview } from './lib/history.js'
 import { renderRecordCard, renderResolution, renderReview } from './lib/render.js'
 import { listReviewSummaries, recordReviewView, resolveReview } from './lib/resolve.js'
 import { toLosslessJson } from './lib/json-util.js'
-import { createRequestGate } from './lib/trust.js'
+import { createRequestGate, NO_AUTH_MESSAGE } from './lib/trust.js'
 
 export const name = 'ai-review'
 export const version = createRequire(import.meta.url)('./package.json').version
@@ -145,7 +145,7 @@ const TOOL = {
       diff: { type: 'string', description: '可选：unified diff 文本、diff 文件路径，或 working / staged / HEAD' },
       focus: { type: 'string', description: '审查重点，如"并发安全""边界条件""向后兼容"' },
       must_have: { type: 'string', description: '硬性要求——唯一能决定 pass 的东西' },
-      model: { type: 'string', description: '指定审查模型（缺省用 reviewerModel）' },
+      model: { type: 'string', description: '指定审查模型：可写裸名（插件自动从网关目录解析 provider），或完整 provider/model；缺省用 reviewerModel' },
       author_model: { type: 'string', description: '产出方模型名——启用"审查者≠作者（含同家族隔离）"校验' },
       root_dir: { type: 'string', description: '可选：只读补证根目录（缺省时若 files 在 git 仓库内则自动探测仓库根）' },
       lookup: { type: 'boolean', description: '可选：是否允许白名单目录内受控只读补证（默认存在根目录时开启）' },
@@ -215,17 +215,8 @@ const RESOLVE_TOOL = {
 
 /* ============================== 面板 API（/ai-review/api/*） ============================== */
 
-/* 准入：宿主 connection 服务优先，没有则用复刻围栏（见 lib/trust.js）。
- * 下面这两个函数是**旧围栏**，只在宿主没有 connection 服务时才兜底用到，
- * 保留它们是因为它们同时是"结构化围栏"的实现细节（hostAllowed/originOk）。 */
-const HOST_RE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
-function hostAllowed(req) { return HOST_RE.test(String(req.headers?.host || '')) }
-function originOk(req) {
-  const o = req.headers?.origin
-  if (!o) return true
-  try { return new URL(o).host.toLowerCase() === String(req.headers.host || '').toLowerCase() } catch { return false }
-}
-
+/* 准入：只有宿主 connection 服务这一条路（见 lib/trust.js）。
+ * 审查记录可能带文档内容，所以鉴权不可用时一律拒绝查阅——不复刻弱围栏。 */
 function json(res, code, body) {
   try {
     res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -233,22 +224,18 @@ function json(res, code, body) {
   } catch { /* 连接已断开 */ }
 }
 
-/** 当前请求闸门（apply 时建立；未建立时为 undefined，handleApi 退回复刻围栏）。 */
+/** 当前请求闸门（apply 时建立；未建立时为 undefined → 一律拒绝）。 */
 let GATE = null
 
 async function handleApi(req, res, pathname, search) {
   try {
-    // 宿主准入优先：连同宿主的浏览器登录 cookie 一起判。
-    // 没有 connection 服务的老宿主/桌面内嵌宿主，退回复刻围栏。
-    if (GATE) {
-      const denied = GATE.check(req)
-      if (denied) return json(res, denied.status, { ok: false, error: denied.error })
-    } else {
-      if (!hostAllowed(req)) return json(res, 403, { ok: false, error: 'forbidden: untrusted host' })
-      if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req)) {
-        return json(res, 403, { ok: false, error: 'forbidden: cross-origin' })
-      }
+    // 没有闸门 = 这台宿主给不出会话鉴权 → 拒绝（fail-closed）。
+    if (!GATE) {
+      return json(res, 503, { ok: false, error: NO_AUTH_MESSAGE })
     }
+    // 宿主准入优先：连同宿主的浏览器登录 cookie 一起判。
+    const denied = GATE.check(req)
+    if (denied) return json(res, denied.status, { ok: false, error: denied.error })
     if (pathname === '/api/records') {
       return json(res, 200, { ok: true, records: listReviewSummaries(CURRENT) })
     }
@@ -366,15 +353,21 @@ export function apply(ctx, config) {
           handler: async ({ agent, rawInput }) => {
             const parsed = parseReviewInput(rawInput)
             if (parsed.error) return { kind: 'error', text: parsed.error }
+            // 区分裸名与完整 provider/model，避免文案自相矛盾（宿主 AI 会因此困惑跑偏）
+            const isBareModel = parsed.model && !parsed.model.includes('/')
             const modelLine = parsed.model
-              ? `model 参数填 "${parsed.model}"（若因与产出方同源被拦截，如实转告，不要静默换模型）。`
+              ? isBareModel
+                ? `model 参数填 "${parsed.model}"（这是裸模型名，插件会自动从网关目录解析出 provider；若同名有多个 provider，某 provider 失败时会自动换同名其他 provider；若因与产出方同源被拦截，如实转告，不要静默换模型）。`
+                : `model 参数填 "${parsed.model}"（已指定 provider，锁定该供应商；若该 provider 无此模型会返回清晰错误，不要静默换成别的模型或别的 provider）。`
               : 'model 留空，按插件默认路由选裁判。'
             const createUserMessage = await loadCreateUserMessage()
             agent.steer(createUserMessage({
               content: [{ type: 'text', text: [
                 `（插件指令）请立即调用 ai_review 工具审查本会话中以下任务的交付物：${parsed.task}`,
                 `要求：goal 填任务描述；files 从会话上下文挑选该任务对应的交付物（无明确文件时传内联文本）；plan 填本次施工说明（含取舍）；${modelLine}`,
+                '注意：model 严格按上面给出的字符串原样传入，不要自己猜或改写 provider 前缀、也不要静默换成别的模型；解析失败插件会返回清晰错误并列相似候选。',
                 '审查返回后按 findings 逐条处理，处理完调用 ai_review_resolve 按 id 声明采纳情况。',
+                '声明采纳后，向用户给出最终交付（修正后的交付物或结论），不要只停留在审查流程而不回答用户的原始问题。',
               ].join('\n') }],
               // 宿主 v4 会话格式只认 producer-owned source：user 或 plugin+form/summary。
               // 这里要把指令喂给模型执行，故用 kind:'user'（同官方 dsh-plan-mode 的 steer 用法）。
@@ -418,6 +411,12 @@ export function parseReviewInput(rawInput) {
     // 没空格但开头长得像模型 ID（provider/model 形态后紧跟非 ASCII）→ 大概率是忘了分隔空格
     const glued = trimmed.match(/^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+(?=[^\s\x00-\x7F])/)
     if (glued) return { error: `看起来想指定裁判模型 "${glued[0]}"，但模型和任务之间缺少空格。正确写法：/review ${glued[0]} <任务描述>` }
+    // 单个 provider/model 形态的词：多半是忘写任务了（sp===-1 时不可能是“空格后为空”，
+    // 那种输入已被上面的 trim() 吃掉，所以这一条才是真正兜住“只写模型名”的地方）。
+    // 不静默当任务送审——那会拿一个模型 ID 当 goal 白烧一次审查；同时给出另一种解释的写法，
+    // 因为 "src/index.js" 这种单 token 也可能真是用户想审查的文件。
+    if (/^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/.test(trimmed))
+      return { error: `只写了裁判模型 "${trimmed}"，缺少任务描述。正确写法：/review ${trimmed} <任务描述>；若这其实是任务，写成：/review auto ${trimmed}` }
     return { model: '', task: trimmed }
   }
   const first = trimmed.slice(0, sp)

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { parseVerdict, evidenceWindows, buildReviewPrompt, resolveJudgeModel, review } from '../lib/review.js'
 import { resolveDiff, resolveFiles, resolvePlan } from '../lib/files.js'
 import { getModelFamily, isSameSource, resolvePanelModels } from '../lib/models.js'
+import { resolveModelId } from '../lib/model-catalog.js'
 import { executeLookupRequests } from '../lib/workspace.js'
 import { buildEvidenceIndex, verifyFindings } from '../lib/verify.js'
 import { readHistoryStats, recordReview } from '../lib/history.js'
@@ -13,7 +14,10 @@ import { applyAdjudication, checkPlanDeclaration, parseAdjudication } from '../l
 import { renderRecordCard, renderResolution, renderReview } from '../lib/render.js'
 import { evaluateResolution, listReviewSummaries, recordReviewView, resolveReview } from '../lib/resolve.js'
 import { toLosslessJson } from '../lib/json-util.js'
-import { createRequestGate, structuralRejection, admissionFacts } from '../lib/trust.js'
+import { createRequestGate, admissionFacts } from '../lib/trust.js'
+
+// 离线开关：review() 会查网关 /v1/models 解析模型名；单测不碰网络，让目录直接返回空。
+process.env.AI_REVIEW_OFFLINE_CATALOG = '1'
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-review-test-'))
 let passed = 0, failed = 0
@@ -481,6 +485,17 @@ await at('review: 默认路由模型失败沿 reviewerFallbacks 故障转移', a
   assert.match(r.meta.note, /故障转移/)
 })
 
+await at('review: 配置默认模型目录解析失败 → 降级原样透传，不阻断审查（显式 model 仍严格报错）', async () => {
+  const resolveModel = async (cfg, m) => {
+    if (m === 'rev-model') throw Object.assign(new Error(`provider "x" 不在网关目录中`), { code: 'MODEL_NOT_FOUND' })
+    return { id: m, resolved: false }
+  }
+  const r = await review(CFG, { goal: 'g', files: ['x'] }, { chat: async () => JUDGE_JSON, resolveModel })
+  assert.equal(r.ok, true, '降级后审查应照常完成')
+  assert.equal(r.meta.model, 'rev-model', '应原样使用配置里的 id')
+  assert.match(r.meta.note || '', /原样透传/)
+})
+
 await at('review: 显式指定 model 不自动故障转移（裁判人选是用户的决定）', async () => {
   const { Fail } = await import('../lib/llm.js')
   let calls = 0
@@ -915,29 +930,6 @@ t('listReviewSummaries: 时间倒序 + 采纳统计 + 待复核计数', () => {
 /* ---------------- 准入闸门（lib/trust.js） ---------------- */
 const req = (headers, method = 'GET') => ({ method, headers, url: '/ai-review/api/records', socket: {} })
 
-t('structuralRejection: loopback + 无 Origin 放行', () => {
-  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802' })), undefined)
-  assert.equal(structuralRejection(req({ host: 'localhost:52802' })), undefined)
-})
-t('structuralRejection: 非 loopback Host 拒（防 DNS rebinding）', () => {
-  assert.equal(structuralRejection(req({ host: 'evil.example.com' })), 403)
-  assert.equal(structuralRejection(req({ host: 'localhost.evil.com' })), 403)
-})
-t('structuralRejection: cross-site 标记与跨域 Origin 拒，同源放行', () => {
-  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802', 'sec-fetch-site': 'cross-site' })), 403)
-  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802', origin: 'http://evil.example.com' })), 403)
-  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802', origin: 'http://127.0.0.1:52802' })), undefined)
-})
-t('structuralRejection: Chrome 151+ loopback Origin 不带端口仍放行', () => {
-  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802', origin: 'http://127.0.0.1' })), undefined)
-})
-t('structuralRejection: Origin: null 拒（不透明来源）', () => {
-  assert.equal(structuralRejection(req({ host: '127.0.0.1:52802', origin: 'null' })), 403)
-})
-t('structuralRejection: 宿主声明的 trustedHosts 权威放行', () => {
-  assert.equal(structuralRejection(req({ host: 'lab.example.com:8080' }), ['lab.example.com:8080']), undefined)
-  assert.equal(structuralRejection(req({ host: 'lab.example.com:9090' }), ['lab.example.com:8080']), 403)
-})
 t('admissionFacts: url 是按 Host 拼出的绝对地址', () => {
   const facts = admissionFacts(req({ host: '127.0.0.1:52802' }))
   assert.equal(facts.method, 'GET')
@@ -963,20 +955,30 @@ t('createRequestGate: 用宿主 admit 的判定（401/403/放行）', () => {
   const gate3 = createRequestGate(fakeCtx({ admit: () => ({ peer: { id: 'p' } }) }))
   assert.equal(gate3.check(req({ host: '127.0.0.1:52802' })), undefined)
 })
-t('createRequestGate: 老宿主 requestRejection 的裸状态码', () => {
+t('createRequestGate: 老宿主 requestRejection 的裸状态码；放行但给不出身份 → 503', () => {
   const gate = createRequestGate(fakeCtx({ requestRejection: () => 401 }))
   assert.equal(gate.check(req({ host: '127.0.0.1:52802' })).status, 401)
   const gate2 = createRequestGate(fakeCtx({ requestRejection: () => undefined }))
-  assert.equal(gate2.check(req({ host: '127.0.0.1:52802' })), undefined)
+  assert.equal(gate2.check(req({ host: '127.0.0.1:52802' })).status, 503)
 })
 t('createRequestGate: 宿主判定抛错 → 503 不放行（fail-closed）', () => {
   const gate = createRequestGate(fakeCtx({ admit: () => { throw new Error('boom') } }))
   assert.equal(gate.check(req({ host: '127.0.0.1:52802' })).status, 503)
 })
-t('createRequestGate: 没有 connection 服务时退回复刻围栏', () => {
+t('createRequestGate: 宿主没给出结论 → 503 不放行（fail-closed）', () => {
+  const gate = createRequestGate(fakeCtx({ admit: () => ({}) }))
+  assert.equal(gate.check(req({ host: '127.0.0.1:52802' })).status, 503)
+})
+t('createRequestGate: 没有 connection 服务 → 403（无法确认身份，不退回复刻围栏）', () => {
   const gate = createRequestGate(fakeCtx(undefined))
   assert.equal(gate.check(req({ host: 'evil.example.com' })).status, 403)
+  // 这一条是本次修复的核心：loopback + 无 Origin 也不再放行。
+  assert.equal(gate.check(req({ host: '127.0.0.1:52802' })).status, 403)
+})
+t('createRequestGate: 放行时必须带得到身份（peer）', () => {
+  const gate = createRequestGate(fakeCtx({ admit: () => ({ peer: { id: 'p', principal: { kind: 'owner' } } }) }))
   assert.equal(gate.check(req({ host: '127.0.0.1:52802' })), undefined)
+  assert.equal(gate.admit(req({ host: '127.0.0.1:52802' })).peer.principal.kind, 'owner')
 })
 t('createRequestGate: 诊断回调只拿到固定字段', () => {
   const seen = []
@@ -985,6 +987,290 @@ t('createRequestGate: 诊断回调只拿到固定字段', () => {
   assert.equal(seen.length, 1)
   assert.equal(seen[0].status, 403)
   assert.equal(JSON.stringify(seen[0]).includes('secret'), false)
+})
+
+/* ---------------- 0.10.2 /review 输入解析与 steer 消息 ---------------- */
+
+const { parseReviewInput } = await import('../index.js')
+
+t('parseReviewInput: 空输入 → 只回用法，不猜任务', () => {
+  for (const raw of ['', '   ', null, undefined]) {
+    const r = parseReviewInput(raw)
+    assert.ok(r.error.startsWith('用法：/review <裁判模型|auto> <任务描述>'), '错误文案变了: ' + r.error)
+    assert.equal(r.task, undefined)
+    assert.equal(r.model, undefined)
+  }
+})
+
+t('parseReviewInput: 只写 auto/-/default（含大小写与包裹空格）→ 报缺少任务描述', () => {
+  for (const raw of ['auto', '-', 'default', 'AUTO', ' Default ']) {
+    const r = parseReviewInput(raw)
+    assert.ok(r.error.includes('缺少任务描述'), raw + ' → ' + r.error)
+    assert.equal(r.task, undefined)
+  }
+})
+
+// 0.10.3 修：函数开头 .trim() 之后，sp!==-1 && rest==='' 不可达（尾部空白已被吃掉），
+// 「只写模型名」改由 sp===-1 分支里的单 token 形态判断兜住。
+t('parseReviewInput: 只写模型名 → 报缺少任务描述，并给出另一种解读的写法', () => {
+  for (const raw of ['deepseek/deepseek-chat', 'deepseek/deepseek-chat ', 'deepseek/deepseek-chat\t\n']) {
+    const r = parseReviewInput(raw)
+    assert.equal(r.error, '只写了裁判模型 "deepseek/deepseek-chat"，缺少任务描述。正确写法：/review deepseek/deepseek-chat <任务描述>；若这其实是任务，写成：/review auto deepseek/deepseek-chat')
+    assert.equal(r.task, undefined)
+  }
+})
+
+t('parseReviewInput: 单 token 但不像模型（无斜杠）仍当任务，不被新规则误伤', () => {
+  assert.deepEqual(parseReviewInput('README.md'), { model: '', task: 'README.md' })
+  assert.deepEqual(parseReviewInput('登录模块'), { model: '', task: '登录模块' })
+})
+
+t('parseReviewInput: 模型与任务粘连（忘写空格）→ 报缺少空格并回显模型', () => {
+  const r = parseReviewInput('deepseek/deepseek-chat审查登录模块')
+  assert.ok(r.error.includes('看起来想指定裁判模型 "deepseek/deepseek-chat"，但模型和任务之间缺少空格'), r.error)
+  assert.equal(r.task, undefined)
+})
+
+t('parseReviewInput: 正常拆分 + auto 走默认路由', () => {
+  assert.deepEqual(parseReviewInput('deepseek/deepseek-chat 审查登录模块'), { model: 'deepseek/deepseek-chat', task: '审查登录模块' })
+  assert.deepEqual(parseReviewInput('  deepseek/deepseek-chat   审查登录模块  '), { model: 'deepseek/deepseek-chat', task: '审查登录模块' })
+  assert.deepEqual(parseReviewInput('auto 审查登录模块'), { model: '', task: '审查登录模块' })
+  assert.deepEqual(parseReviewInput('DEFAULT 审查登录模块'), { model: '', task: '审查登录模块' })
+})
+
+t('parseReviewInput: 纯中文无空格时整体当任务（不误判成模型名）', () => {
+  assert.deepEqual(parseReviewInput('审查登录模块'), { model: '', task: '审查登录模块' })
+})
+
+t('parseReviewInput: 任务里的空格与换行原样保留，只 trim 两端', () => {
+  const r = parseReviewInput('deepseek/deepseek-chat 审查 A 与 B\n要求：看边界条件')
+  assert.equal(r.model, 'deepseek/deepseek-chat')
+  assert.equal(r.task, '审查 A 与 B\n要求：看边界条件')
+})
+
+/** 假宿主：够 apply() 跑完初始化，并抓取注册的 /review 命令。 */
+function fakePluginHost() {
+  const captured = { command: null, tools: [] }
+  const log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} }
+  const scopedCommands = {
+    logger: log,
+    effect: (fn) => fn(),
+    commands: { register: (def) => { captured.command = def; return () => {} } },
+  }
+  const ctx = {
+    logger: log,
+    effect: (fn) => fn(),
+    tools: { register: (tool) => { captured.tools.push(tool); return () => {} } },
+    webServer: { register: () => () => {}, prefixes: new Map() },
+    on: () => {},
+    get: () => undefined,
+    inject: (names, cb) => (names.includes('commands') ? cb(scopedCommands) : cb({ get: () => undefined, logger: log })),
+  }
+  return { ctx, captured }
+}
+
+// 用不同的 query 拿彼此独立的模块实例：loadCreateUserMessage 的缓存是模块级的
+async function captureReviewHandler(tag) {
+  const mod = await import(`../index.js?case=${tag}`)
+  const { ctx, captured } = fakePluginHost()
+  mod.apply(ctx, {})
+  assert.ok(captured.command, 'apply() 没有注册 /review 命令（假 ctx 可能不完整）')
+  return captured.command
+}
+
+await at('/review 命令: 正常输入 → steer 一条 kind:user 的完整指令（宿主无 dsh-llm 走兜底）', async () => {
+  const command = await captureReviewHandler('fallback')
+  assert.equal(command.name, 'review')
+  const steered = []
+  const r = await command.handler({ agent: { steer: (m) => steered.push(m) }, rawInput: 'deepseek/deepseek-chat 审查登录模块' })
+  assert.equal(r.kind, 'success')
+  assert.ok(r.text.includes('裁判：deepseek/deepseek-chat'), r.text)
+  assert.equal(steered.length, 1)
+  const msg = steered[0]
+  // 回归点：旧代码是 { kind:'plugin', plugin:'ai-review' }，宿主 v4 会整条丢弃
+  assert.equal(msg.source.kind, 'user')
+  assert.deepEqual(Object.keys(msg.source), ['kind'])
+  assert.equal(msg.role, 'user')
+  assert.match(msg.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  assert.equal(msg.content[0].type, 'text')
+  const text = msg.content[0].text
+  assert.ok(text.includes('请立即调用 ai_review 工具审查本会话中以下任务的交付物：审查登录模块'), text)
+  assert.ok(text.includes('model 参数填 "deepseek/deepseek-chat"'), text)
+  assert.ok(text.includes('ai_review_resolve'), text)
+})
+
+await at('/review 命令: auto → 指令改为“model 留空”', async () => {
+  const command = await captureReviewHandler('auto')
+  const steered = []
+  const r = await command.handler({ agent: { steer: (m) => steered.push(m) }, rawInput: 'auto 审查登录模块' })
+  assert.equal(r.kind, 'success')
+  assert.ok(!r.text.includes('裁判：'), r.text)
+  const text = steered[0].content[0].text
+  assert.ok(text.includes('model 留空，按插件默认路由选裁判'), text)
+  assert.ok(!text.includes('model 参数填'), text)
+})
+
+await at('/review 命令: 解析失败 → 返回 error 且不 steer', async () => {
+  const command = await captureReviewHandler('err')
+  const steered = []
+  for (const raw of ['', 'auto', 'deepseek/deepseek-chat ', 'deepseek/deepseek-chat审查']) {
+    const r = await command.handler({ agent: { steer: (m) => steered.push(m) }, rawInput: raw })
+    assert.equal(r.kind, 'error', JSON.stringify(raw) + ' 应报错')
+    assert.ok(r.text.length > 0)
+  }
+  assert.equal(steered.length, 0)
+})
+
+/* 宿主分支：用 module.registerHooks 把 @deepseek-ai/dsh-llm 换成假的，
+   验证真拿到宿主 createUserMessage 时不再补 role/id（Node ≥22.15 才有 hooks）。 */
+let hookReady = false
+try {
+  const { registerHooks } = await import('node:module')
+  if (typeof registerHooks === 'function') {
+    registerHooks({
+      resolve(spec, context, next) {
+        if (hookReady && spec === '@deepseek-ai/dsh-llm') return { url: 'mock:dsh-llm', shortCircuit: true }
+        return next(spec, context)
+      },
+      load(url, context, next) {
+        if (hookReady && url === 'mock:dsh-llm') {
+          return {
+            format: 'module',
+            shortCircuit: true,
+            source: 'export const createUserMessage = (input) => ({ ...input, role: "user", id: "HOST-MADE-ID" })',
+          }
+        }
+        return next(url, context)
+      },
+    })
+    hookReady = true
+  }
+} catch { hookReady = false }
+
+if (!hookReady) {
+  console.log('  skip /review 命令: 宿主 createUserMessage 分支（本机 Node 无 module.registerHooks）')
+} else {
+  await at('/review 命令: 拿到宿主 createUserMessage 时用宿主实现（不再自补 id）', async () => {
+    const command = await captureReviewHandler('host')
+    const steered = []
+    try {
+      const r = await command.handler({ agent: { steer: (m) => steered.push(m) }, rawInput: 'auto 审查登录模块' })
+      assert.equal(r.kind, 'success')
+    } finally {
+      hookReady = false
+    }
+    assert.equal(steered.length, 1)
+    assert.equal(steered[0].id, 'HOST-MADE-ID')
+    assert.equal(steered[0].source.kind, 'user')
+  })
+}
+
+/* ---------------- resolveModelId（模型名→provider/model 自动解析） ---------------- */
+const CATALOG = [
+  'moonshot/kimi-k3.1-pro',
+  'moonshot/kimi-k2',
+  'raccoon/deepseek-v3',
+  'cline/anthropic/claude-sonnet-5.5',
+]
+t('resolveModelId: 空请求/空目录原样透传', () => {
+  assert.deepEqual(resolveModelId([], 'Kimi-K3.1-pro'), { id: 'Kimi-K3.1-pro', resolved: false })
+  assert.deepEqual(resolveModelId(CATALOG, ''), { id: '', resolved: false })
+})
+t('resolveModelId: 完整 id 精确命中（忽略大小写）resolved=false', () => {
+  assert.equal(resolveModelId(CATALOG, 'moonshot/kimi-k3.1-pro').id, 'moonshot/kimi-k3.1-pro')
+  assert.equal(resolveModelId(CATALOG, 'MOONSHOT/KIMI-K3.1-PRO').id, 'moonshot/kimi-k3.1-pro')
+  assert.equal(resolveModelId(CATALOG, 'moonshot/kimi-k3.1-pro').resolved, false)
+})
+t('resolveModelId: 裸名按 leaf 归一化命中 → 补全 provider + 带 note', () => {
+  const r = resolveModelId(CATALOG, 'Kimi-K3.1-pro')
+  assert.equal(r.id, 'moonshot/kimi-k3.1-pro')
+  assert.equal(r.resolved, true)
+  assert.match(r.note, /moonshot\/kimi-k3\.1-pro/)
+})
+t('resolveModelId: 带 / 且 provider 存在但模型不匹配 → 原样用该 provider，不静默改写', () => {
+  const r = resolveModelId(CATALOG, 'raccoon/kimi-k3.1-pro')
+  assert.equal(r.id, 'raccoon/kimi-k3.1-pro') // 尊重用户写的 provider，不换成 moonshot
+  assert.equal(r.resolved, false)
+  assert.match(r.note, /原样使用/)
+})
+t('resolveModelId: leaf 含子路径（首个 / 之后整段）也能命中', () => {
+  assert.equal(resolveModelId(CATALOG, 'claude-sonnet-5.5').id, 'cline/anthropic/claude-sonnet-5.5')
+})
+t('resolveModelId: 裸名未命中 → 抛 MODEL_NOT_FOUND 并带相似建议', () => {
+  // 'kimi' 命中多个 leaf（不唯一→不走模糊匹配），落到抛错；suggestions 应列出候选
+  let e
+  try { resolveModelId(CATALOG, 'kimi') } catch (err) { e = err }
+  assert.ok(e)
+  assert.equal(e.code, 'MODEL_NOT_FOUND')
+  assert.ok(e.message.includes('moonshot/kimi-k3.1-pro'))
+  assert.ok(e.message.includes('moonshot/kimi-k2'))
+})
+t('resolveModelId: 带 / 且 provider 存在、模型为分隔符变体 → 归一到同 provider 的规范写法', () => {
+  const r = resolveModelId(['trae/glm-5.3', 'lobsterai/glm-5.3'], 'trae/GLM_5_3')
+  assert.equal(r.id, 'trae/glm-5.3') // provider 锁定 trae，仅写法归一
+  assert.equal(r.resolved, true)
+})
+t('resolveModelId: 带 / 且 provider 存在但模型不在目录 → 原样透传（隐藏模型不被拦）', () => {
+  const r = resolveModelId(CATALOG, 'raccoon/hidden-model')
+  assert.equal(r.id, 'raccoon/hidden-model')
+  assert.equal(r.resolved, false)
+})
+t('resolveModelId: 带 / 但 provider 不存在 → 抛错并列提供该模型的 provider（不静默换）', () => {
+  let e
+  try { resolveModelId(CATALOG, 'Ourfeemodel/GLM-5.3-flash') } catch (err) { e = err }
+  assert.ok(e, '不存在 provider 应报错')
+  assert.equal(e.code, 'MODEL_NOT_FOUND')
+  assert.ok(e.message.includes('Ourfeemodel'))
+})
+t('resolveModelId: 多 provider 同 leaf → 取首个 + 返回其余 alternatives 供换 provider', () => {
+  const r = resolveModelId(['a/kimi-x', 'b/kimi-x', 'c/kimi-x'], 'kimi-x')
+  assert.equal(r.id, 'a/kimi-x')
+  assert.match(r.note, /多个 provider/)
+  assert.deepEqual(r.alternatives, ['b/kimi-x', 'c/kimi-x'])
+})
+t('resolveModelId: 同名模型带子路径（cline-pass/）也进 alternatives，-free 等不同名不误入', () => {
+  const cat = [
+    'trae/mimo-v2.6-flash',
+    'cline/cline-pass/mimo-v2.6-flash',
+    'our-free-model/mimo-v2.6-flash-free',
+  ]
+  const r = resolveModelId(cat, 'MiMo-v2.6-flash')
+  assert.equal(r.id, 'trae/mimo-v2.6-flash')
+  assert.deepEqual(r.alternatives, ['cline/cline-pass/mimo-v2.6-flash'])
+})
+t('resolveModelId: 指明完整 provider/model → 锁定该供应商，无 alternatives（不偷偷换）', () => {
+  const r = resolveModelId(['a/kimi-x', 'b/kimi-x'], 'b/kimi-x')
+  assert.equal(r.id, 'b/kimi-x')
+  assert.equal(r.resolved, false)
+  assert.equal(r.alternatives, undefined)
+})
+
+/* ---------------- review：显式模型的 provider 级故障转移 ---------------- */
+await at('review: 裸名命中多 provider → 首个超时自动换同名其他 provider（不换模型）', async () => {
+  const { Fail } = await import('../lib/llm.js')
+  const calls = []
+  const chat = async (cfg, model) => {
+    calls.push(model)
+    if (model === 'a/glm') throw new Fail('timeout', 'timeout after 180000ms')
+    return JUDGE_JSON
+  }
+  const resolveModel = async (cfg, m) => {
+    if (m === 'glm') return { id: 'a/glm', resolved: true, alternatives: ['b/glm'], note: '命中多 provider' }
+    return { id: m, resolved: false }
+  }
+  const r = await review(CFG, { goal: 'g', files: ['x'], model: 'glm', author_model: 'other-model' }, { chat, resolveModel })
+  assert.equal(r.ok, true)
+  assert.deepEqual(calls, ['a/glm', 'b/glm'])
+})
+
+await at('review: 指明完整 provider/model → 锁定供应商，超时不换 provider', async () => {
+  const { Fail } = await import('../lib/llm.js')
+  let calls = 0
+  const chat = async () => { calls++; throw new Fail('timeout', 'boom') }
+  const resolveModel = async (cfg, m) => ({ id: m, resolved: false }) // 精确命中无 alternatives
+  const r = await review(CFG, { goal: 'g', files: ['x'], model: 'a/glm', author_model: 'other-model' }, { chat, resolveModel })
+  assert.equal(r.ok, false)
+  assert.equal(calls, 1)
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)
