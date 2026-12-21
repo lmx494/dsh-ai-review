@@ -90,7 +90,7 @@ Nothing else to configure. `reviewerModel` is the only field you really need.
 {
   "baseUrl": "http://127.0.0.1:8326/v1",
   "apiKeyFile": "~/.dsh/openai-gateway/api-key",
-  "reviewerModel": "qodercn/q37fmodel",
+  "reviewerModel": "kimi/kimi-k3",
   "reviewerFallbacks": ["other-family-model"],
   "panelModels": ["second-diverse-model"],
   "reviewTotalTimeoutMs": 600000,
@@ -123,7 +123,11 @@ ai_review({
 
 ## Usage convention
 
-Type `/review <judge-model> <task>` in the input box: the execution model finishes the task first, then submits its output to the named judge model for independent review. The plugin registers this slash command itself (`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`); the handler steers the current agent with the review request instead of running a review directly. Use `auto` (or omit the model) to fall back to the configured default route. The steer drives the `ai_adjudicate` loop: a first failure comes back as `redo_required` (fix and resubmit under the same `run_id`), a failure at the attempt cap comes back as `escalated` — the agent stops, presents the findings and options to you, and waits for your decision instead of deciding on its own.
+Type `/review <judge-model> <task>` in the input box: the execution model finishes the task first, then submits its output to the named judge model for independent review. The plugin registers this slash command itself (`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`); the handler steers the current agent with the review request instead of running a review directly. Use `auto` to fall back to the `reviewerModel` configured in `~/.dsh/ai-review/settings.json` — there is no built-in third-party default; if unconfigured the command returns an error. An explicit `provider/model` locks the provider; a bare model name is resolved against the gateway catalog with same-model provider failover. The steer drives the `ai_adjudicate` loop: a first failure comes back as `redo_required` (fix and resubmit under the same `run_id`), a failure at the attempt cap comes back as `escalated` — the agent stops, presents the findings and options to you, and waits for your decision instead of deciding on its own.
+
+## Ecosystem
+
+This repository is the **reviewer part** of the DSH plugin ecosystem. On its own it gives you `/review`, the `ai_review` / `ai_adjudicate` / `ai_review_resolve` / `ai_review_record` tools and the review record panel. When [workflow-engine](https://github.com/lmx494/workflow_engine) (the lubricant layer) is installed, it exposes `workflowBus` and this plugin additionally registers a `reviewer` slot adapter: `/sr`, `/srh`, `/wsr` and `/wsrh` then call `review()` deterministically at the review stage, using the judge model you passed to the command (runtime option `reviewModel`, never hard-coded). Other independently-usable parts on the same bus: [dsh-memory-domains](https://github.com/lmx494/dsh-memory-domains) (retrieval), [whitebox-workflow](https://github.com/lmx494/white_box-work) (planning), [dsh-ai-history](https://github.com/lmx494/ai-history) (run history). Install only what you need — together they form one verifiable pipeline.
 
 ## Design doc
 
@@ -141,7 +145,7 @@ Reads `~/.dsh/ai-review/history.jsonl` and `resolutions.jsonl` and reports how m
 ## Tests
 
 ```bash
-npm test   # 129 offline tests with injected mock chat, no network
+npm test   # 141 offline tests with injected mock chat, no network
 ```
 
 ---
@@ -232,7 +236,7 @@ ai_review_resolve({review_id, items: [{id: "F1", action: "fixed", change: "补�
 {
   "baseUrl": "http://127.0.0.1:8326/v1",
   "apiKeyFile": "~/.dsh/openai-gateway/api-key",
-  "reviewerModel": "qodercn/q37fmodel",
+  "reviewerModel": "kimi/kimi-k3",
   "reviewerFallbacks": ["其他家族模型名"],
   "panelModels": ["第二异源模型名"],
   "reviewTotalTimeoutMs": 600000,
@@ -265,7 +269,11 @@ ai_review({
 
 ## 使用约定
 
-输入框写 `/review <裁判模型> <任务>`：执行模型完成任务后把产出送指定裁判模型独立审查。该斜杠命令由插件自己注册（`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`），handler 用 steer 把审查请求交给当前 agent，不直接发起审查；裁判模型写 `auto` 或留空则走插件默认路由。steer 驱动的是 `ai_adjudicate` 裁决循环：第一次不合格返回 `redo_required`（按打回要求修正后带同一 `run_id` 重新提交），到尝试上限仍不合格返回 `escalated`——agent 停下把 findings 与选项呈现给你、等你决定，不再自行收尾。
+输入框写 `/review <裁判模型> <任务>`：执行模型完成任务后把产出送指定裁判模型独立审查。该斜杠命令由插件自己注册（`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`），handler 用 steer 把审查请求交给当前 agent，不直接发起审查；裁判模型写 `auto` 则使用 `~/.dsh/ai-review/settings.json` 配置的 `reviewerModel`——插件没有内置第三方默认模型，未配置时命令直接报错；显式写 `provider/model` 可锁定供应商，裸模型名按网关目录解析并在同名 provider 间故障转移。steer 驱动的是 `ai_adjudicate` 裁决循环：第一次不合格返回 `redo_required`（按打回要求修正后带同一 `run_id` 重新提交），到尝试上限仍不合格返回 `escalated`——agent 停下把 findings 与选项呈现给你、等你决定，不再自行收尾。
+
+## 生态协作
+
+本仓库是 DSH 插件生态里的 **reviewer 零件**。单独安装时，它提供 `/review` 命令、`ai_review` / `ai_adjudicate` / `ai_review_resolve` / `ai_review_record` 工具与审查记录面板；装上 [workflow-engine](https://github.com/lmx494/workflow_engine)（润滑层）后，宿主暴露 `workflowBus`，本插件额外注册 `reviewer` 槽位适配器，`/sr`、`/srh`、`/wsr`、`/wsrh` 就会在审查阶段确定性地调用 `review()`，裁判模型取命令里指定的那个（运行参数 `reviewModel`，不会写死默认值）。同一条总线上的独立零件还有：[dsh-memory-domains](https://github.com/lmx494/dsh-memory-domains)（记忆检索）、[whitebox-workflow](https://github.com/lmx494/white_box-work)（白盒规划）、[dsh-ai-history](https://github.com/lmx494/ai-history)（历史实录）。按需单独安装，装齐后组合成一条可验证的流水线。
 
 ## 设计文档
 
@@ -283,5 +291,5 @@ node scripts/review-stats.mjs --json     # 机读格式
 ## 测试
 
 ```bash
-npm test   # 129 项离线测试，注入 mock chat，不碰网络
+npm test   # 141 项离线测试，注入 mock chat，不碰网络
 ```

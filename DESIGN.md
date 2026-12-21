@@ -122,7 +122,7 @@ author_model 未提供 → 正常执行，meta.author_model_declared=false（诚
 | `baseUrl` | `http://127.0.0.1:8326/v1` | OpenAI 兼容端点 |
 | `apiKeyFile` | `~/.dsh/openai-gateway/api-key` | 密钥文件 |
 | `apiKey` | — | 直接给密钥（优先于文件） |
-| `reviewerModel` | `qodercn/q37fmodel` | 默认审查模型（与常见执行模型错开） |
+| `reviewerModel` | 空（无内置默认） | 默认审查模型（与常见执行模型错开）；必须在 settings.json 配置或调用时传 model，未配置则 fail-closed |
 | `reviewerFallbacks` | `[]` | 同模型冲突时的备选池 |
 | `reviewTimeoutMs` | 180000 | 裁判判定调用超时 |
 | `evidenceTimeoutMs` | 120000 | 单窗口摘录超时 |

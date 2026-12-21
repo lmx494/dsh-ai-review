@@ -9,8 +9,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 是什么 | DSH 本地插件，注册 3 个工具 + 1 个 Web 面板 |
-| 三个工具 | `ai_review`（异源模型审查）、`ai_review_resolve`（采纳声明）、`ai_review_record`（记录卡片） |
+| 是什么 | DSH 本地插件，注册 4 个工具 + 1 个 Web 面板 |
+| 四个工具 | `ai_review`（异源模型审查）、`ai_adjudicate`（裁决循环）、`ai_review_resolve`（采纳声明）、`ai_review_record`（记录卡片） |
 | 不是什么 | PR 机器人、自动修复器、代码调度器、自动提交器 |
 | 铁律 | 只给意见，**永不修改被审文件** |
 | 关键设计 | 质量来自协议，不来自模型：固定评分标准 + 带行号证据 + 确定性引文核验 + 结构化输出 |
@@ -42,15 +42,15 @@
 
 | 步骤 | 干什么 | 代码 |
 | --- | --- | --- |
-| 1 触发 | 命令注入指令，或模型自主调用 | [index.js](../../index.js#L367-L403) |
+| 1 触发 | 命令注入指令（指向 `ai_adjudicate`），或模型自主调用 | [index.js](../../index.js#L497-L535)、[工具注册 L386-L405](../../index.js#L386-L405) |
 | 2 送证 | 解析 files/plan/diff、标注行号、分块 | [lib/files.js](../../lib/files.js) |
 | 3 选裁判 | 家族隔离、裸名解析、Panel | [lib/models.js](../../lib/models.js)、[lib/model-catalog.js](../../lib/model-catalog.js) |
 | 4 调模型 | 唯一网络出口 | [lib/llm.js](../../lib/llm.js) |
 | 5 解析/核验 | 提取 JSON、引文反查 | [lib/json-util.js](../../lib/json-util.js)、[lib/verify.js](../../lib/verify.js) |
 | 6 两遍裁决 | 先盲审，再按 plan 裁决 | [lib/plan-review.js](../../lib/plan-review.js) |
 | 7 存档/留痕 | 归档 + JSONL | [lib/resolve.js](../../lib/resolve.js)、[lib/history.js](../../lib/history.js) |
-| 8 回传 | 两段输出（人读 + 机读） | [lib/render.js](../../lib/render.js)、[index.js](../../index.js#L161-L168) |
-| 9 采纳声明 | 逐条声明处理结果 | [index.js](../../index.js#L181-L215) |
+| 8 回传 | 两段输出（人读 + 机读） | [lib/render.js](../../lib/render.js)、[index.js](../../index.js#L162-L165) |
+| 9 采纳声明 | 逐条声明处理结果 | [index.js](../../index.js#L186-L220) |
 | 10 面板/统计 | 列表、详情、删除、采纳率 | [client.js](../../client.js)、[scripts/review-stats.mjs](../../scripts/review-stats.mjs) |
 
 ---
@@ -95,6 +95,6 @@
 
 ## 6 状态与维护
 
-- 行号基准：2026-12-16 当前工作区。
+- 行号基准：2026-12-21 当前工作区（index.js 610 行，`node test/run.mjs` 137 项）。
 - 漂移判定：章节里引用的函数名/导出名在代码中找不到 → 本章标记过期，先修锚点再看内容。
 - 新增章节顺序：按 AI 调用链，不按目录结构。

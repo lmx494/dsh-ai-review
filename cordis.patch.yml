@@ -13,7 +13,7 @@
         # 也可改指向任何 OpenAI 兼容端点（含付费 API、自建网关）。
         # baseUrl: 'http://127.0.0.1:8326/v1'
         # apiKeyFile: '~/.dsh/openai-gateway/api-key'   # 也可用 apiKey 直接给，或环境变量 DSH_OPENAI_GATEWAY_API_KEY
-        # reviewerModel: 'qodercn/q37fmodel'            # 默认审查模型——应与常见执行模型家族错开
+        # reviewerModel: 'kimi/kimi-k3'                 # 必填：本机网关上的审查模型（应与常见执行模型家族错开；插件无内置默认，不配则调用时必须传 model）
         # reviewerFallbacks: []                         # 同源冲突时的异源备选池
         # panelModels: []                               # 仅在调用方显式传 panel:true 时使用的第二异源模型池
         # panelSize: 2

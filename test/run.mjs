@@ -1226,7 +1226,7 @@ function fakePluginHost() {
 async function captureReviewHandler(tag) {
   const mod = await import(`../index.js?case=${tag}`)
   const { ctx, captured } = fakePluginHost()
-  mod.apply(ctx, {})
+  mod.apply(ctx, { reviewerModel: 'rev-model' })
   assert.ok(captured.command, 'apply() 没有注册 /review 命令（假 ctx 可能不完整）')
   return captured.command
 }
@@ -1264,7 +1264,7 @@ await at('/review 命令: auto → 指令改为“model 留空”', async () => 
   assert.equal(r.kind, 'success')
   assert.ok(!r.text.includes('裁判：'), r.text)
   const text = steered[0].content[0].text
-  assert.ok(text.includes('model 留空，按插件默认路由选裁判'), text)
+  assert.ok(text.includes('model 留空，按插件已配置的 reviewerModel 选裁判'), text)
   assert.ok(!text.includes('model 参数填'), text)
 })
 
@@ -1724,6 +1724,82 @@ await at('adjudicate: 注入的 resolveModel 转发给裁判（裸名解析为�
   })
   assert.equal(r.status, 'passed')
   assert.ok(judgeModels.includes('prov/judge-bare'), JSON.stringify(judgeModels))
+})
+
+t('resolveJudgeModel: 未配置且未指定 → fail-closed，不再内置 qoder 默认模型', () => {
+  assert.throws(
+    () => resolveJudgeModel({}, { ...CFG, reviewerModel: '' }),
+    /未指定审查模型/,
+  )
+})
+
+/** 假宿主：抓取 workflowBus 注册的 reviewer 适配器（apply 的 reviewer 槽位分支）。 */
+async function captureReviewerAdapter(tag, cfg) {
+  const mod = await import(`../index.js?reviewer=${tag}`)
+  let adapter = null
+  const log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} }
+  const ctx = {
+    logger: log,
+    effect: (fn) => fn(),
+    tools: { register: () => () => {} },
+    webServer: { register: () => () => {}, prefixes: new Map() },
+    on: () => {},
+    get: () => undefined,
+    inject: (names, cb) => {
+      if (names.includes('workflowBus')) {
+        cb({
+          logger: log,
+          effect: (fn) => fn(),
+          workflowBus: {
+            register: (manifest, a) => { if (manifest.slot === 'reviewer') adapter = a },
+            unregister: () => {},
+          },
+        })
+      } else if (names.includes('commands')) {
+        cb({ logger: log, effect: (fn) => fn(), commands: { register: () => () => {} } })
+      }
+    },
+  }
+  mod.apply(ctx, cfg)
+  assert.ok(adapter, 'reviewer 适配器未注册')
+  return adapter
+}
+
+await at('workflow reviewer adapter: 运行参数 reviewModel 生效，不再落回默认模型', async () => {
+  const adapter = await captureReviewerAdapter('honor-model', {
+    reviewerModel: '', inlineMaxChars: 100000, maxEvidenceCalls: 0, planBlindReview: false,
+  })
+  const seenModels = []
+  const chat = async (cfg, model) => { seenModels.push(model); return JUDGE_JSON }
+  const resolveModel = async (cfg, m) => ({ id: m, resolved: false })
+  const r = await adapter.review({
+    goal: '检查登录模块', files: ['const a = 1'], plan: '取舍：无（单测）', must_have: '', author_model: 'author-x',
+  }, { reviewModel: 'kimi-k3', chat, resolveModel })
+  assert.equal(r.ok, true)
+  assert.ok(r.verdict, '应返回裁判判定')
+  assert.ok(seenModels.length > 0 && seenModels.every((m) => m === 'kimi-k3'), JSON.stringify(seenModels))
+})
+
+await at('workflow reviewer adapter: 未指定模型且未配置 reviewerModel → fail-closed 返回错误而非借用默认网关', async () => {
+  const adapter = await captureReviewerAdapter('no-default', { reviewerModel: '' })
+  const chat = async () => { throw new Error('不应调用模型') }
+  const r = await adapter.review({
+    goal: '检查登录模块', files: ['x'], plan: '取舍：无（单测）', must_have: '', author_model: '',
+  }, { chat, resolveModel: async (cfg, m) => ({ id: m, resolved: false }) })
+  assert.equal(r.ok, false)
+  assert.equal(r.pass, false)
+  assert.match(r.error, /未指定审查模型/)
+})
+
+await at('/review 命令: auto 且未配置 reviewerModel → 直接报错，不 steer（无内置默认模型）', async () => {
+  const mod = await import('../index.js?case=auto-no-default')
+  const { ctx, captured } = fakePluginHost()
+  mod.apply(ctx, { reviewerModel: '' })
+  const steered = []
+  const r = await captured.command.handler({ agent: { steer: (m) => steered.push(m) }, rawInput: 'auto 审查登录模块' })
+  assert.equal(r.kind, 'error')
+  assert.match(r.text, /未配置默认审查模型/)
+  assert.equal(steered.length, 0)
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)

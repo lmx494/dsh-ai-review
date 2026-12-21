@@ -9,7 +9,7 @@ import { chat } from '../lib/llm.js'
 const cfg = {
   baseUrl: 'http://127.0.0.1:8326/v1',
   apiKeyFile: path.join(os.homedir(), '.dsh', 'openai-gateway', 'api-key'),
-  reviewerModel: 'qodercn/q37fmodel',
+  reviewerModel: 'kimi/kimi-k3',
   reviewTimeoutMs: 120_000,
   evidenceTimeoutMs: 60_000,
   inlineMaxChars: 3000,

@@ -52,7 +52,10 @@ const DEFAULTS = {
   baseUrl: `http://127.0.0.1:${readGatewayPort()}/v1`, // 默认 DSH 内置网关；可改任意 OpenAI 兼容端点
   apiKeyFile: path.join(os.homedir(), '.dsh', 'openai-gateway', 'api-key'),
   apiKey: '',
-  reviewerModel: 'qodercn/q37fmodel',
+  // 不内置任何第三方默认模型（旧默认 qodercn/q37fmodel 是 qoder 的公共路由，不是本机账号）。
+  // 必须在 ~/.dsh/ai-review/settings.json 配置 reviewerModel，或调用时显式传 model；
+  // 两者都没有时 resolveJudgeModel fail-closed 报错，不静默借用别的网关。
+  reviewerModel: '',
   reviewerFallbacks: [],
   panelModels: [],                                  // 可选双模型 Panel 备选池（与 reviewerFallbacks 合并去同源）
   panelSize: 2,
@@ -446,8 +449,12 @@ export function apply(ctx, config) {
               capabilities: ['ai_review', 'ai_adjudicate'],
             },
             {
-              review: async (request = {}) => {
+              review: async (request = {}, options = {}) => {
                 const req = request && typeof request === 'object' ? request : {};
+                const opts = options && typeof options === 'object' ? options : {};
+                // 编排层通过适配器运行参数传审查模型（ReviewRequest 契约里没有 model 字段）；
+                // 兼容 reviewModel（workflow-engine 口径）与 reviewerModel/model 别名。
+                const requestedModel = String(opts.reviewModel || opts.reviewerModel || opts.model || '').trim();
                 const reviewCfg = {
                   ...CURRENT,
                   planBlindReview: req.policy === 'fast_check' ? false : CURRENT.planBlindReview,
@@ -461,11 +468,13 @@ export function apply(ctx, config) {
                     ...(req.focus ? { focus: req.focus } : {}),
                     author_model: req.author_model || '',
                     ...(req.root_dir ? { root_dir: req.root_dir } : {}),
+                    ...(requestedModel ? { model: requestedModel } : {}),
                   }, {
-                    chat,
-                    resolveModel,
+                    chat: typeof opts.chat === 'function' ? opts.chat : chat,
+                    resolveModel: typeof opts.resolveModel === 'function' ? opts.resolveModel : resolveModel,
                     authorModel: String(req.author_model || ''),
                     cwd: req.root_dir || CURRENT.rootDir || undefined,
+                    ...(opts.signal ? { signal: opts.signal } : {}),
                   });
                 } catch (e) {
                   const msg = String(e?.message || e).slice(0, 300);
@@ -505,13 +514,17 @@ export function apply(ctx, config) {
           handler: async ({ agent, rawInput }) => {
             const parsed = parseReviewInput(rawInput, await getCatalogIds(cfg))
             if (parsed.error) return { kind: 'error', text: parsed.error }
+            // 没有内置默认裁判：auto 且未配置 reviewerModel 时直接拒绝，不浪费一轮模型调用
+            if (!parsed.model && !String(cfg.reviewerModel || '').trim()) {
+              return { kind: 'error', text: '未配置默认审查模型：请用 /review <provider/model|模型名> <任务描述> 指定裁判（可写 provider/model 锁定供应商），或在 ~/.dsh/ai-review/settings.json 配置 reviewerModel' }
+            }
             // 区分裸名与完整 provider/model，避免文案自相矛盾（宿主 AI 会因此困惑跑偏）
             const isBareModel = parsed.model && !parsed.model.includes('/')
             const modelLine = parsed.model
               ? isBareModel
                 ? `model 参数填 "${parsed.model}"（这是裸模型名，插件会自动从网关目录解析出 provider；若同名有多个 provider，某 provider 失败时会自动换同名其他 provider；若因与产出方同源被拦截，如实转告，不要静默换模型）。`
                 : `model 参数填 "${parsed.model}"（已指定 provider，锁定该供应商；若该 provider 无此模型会返回清晰错误，不要静默换成别的模型或别的 provider）。`
-              : 'model 留空，按插件默认路由选裁判。'
+              : 'model 留空，按插件已配置的 reviewerModel 选裁判。'
             const createUserMessage = await loadCreateUserMessage()
             agent.steer(createUserMessage({
               content: [{ type: 'text', text: [
