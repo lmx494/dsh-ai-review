@@ -11,7 +11,8 @@ import { executeLookupRequests } from '../lib/workspace.js'
 import { buildEvidenceIndex, verifyFindings } from '../lib/verify.js'
 import { readHistoryStats, recordReview } from '../lib/history.js'
 import { applyAdjudication, checkPlanDeclaration, parseAdjudication } from '../lib/plan-review.js'
-import { renderRecordCard, renderResolution, renderReview } from '../lib/render.js'
+import { renderRecordCard, renderResolution, renderReview, renderAdjudication } from '../lib/render.js'
+import { adjudicate, newRunId, loadRun, buildRedoBrief } from '../lib/judge.js'
 import { deleteReviewRecord, evaluateResolution, listReviewSummaries, recordReviewView, resolveReview } from '../lib/resolve.js'
 import { toLosslessJson } from '../lib/json-util.js'
 import { createRequestGate, admissionFacts } from '../lib/trust.js'
@@ -1246,9 +1247,14 @@ await at('/review 命令: 正常输入 → steer 一条 kind:user 的完整指�
   assert.match(msg.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
   assert.equal(msg.content[0].type, 'text')
   const text = msg.content[0].text
-  assert.ok(text.includes('请立即调用 ai_review 工具审查本会话中以下任务的交付物：审查登录模块'), text)
+  assert.ok(text.includes('请立即调用 ai_adjudicate 工具（裁决循环），审查本会话中以下任务的交付物：审查登录模块'), text)
   assert.ok(text.includes('model 参数填 "deepseek/deepseek-chat"'), text)
   assert.ok(text.includes('ai_review_resolve'), text)
+  // 裁决循环三分支必须在 steer 里写清：打回重做 / 通过声明 / 第二次不合格停下交用户
+  assert.ok(text.includes('redo_required') && text.includes('run_id'), text)
+  assert.ok(text.includes('返回 passed'), text)
+  assert.ok(text.includes('escalated') && text.includes('立即停下'), text)
+  assert.ok(text.includes('禁止自行传 decision:"accept"'), text)
 })
 
 await at('/review 命令: auto → 指令改为“model 留空”', async () => {
@@ -1423,6 +1429,301 @@ await at('review: 指明完整 provider/model → 锁定供应商，超时不换
   const r = await review(CFG, { goal: 'g', files: ['x'], model: 'a/glm', author_model: 'other-model' }, { chat, resolveModel })
   assert.equal(r.ok, false)
   assert.equal(calls, 1)
+})
+
+/* ---------------- ai_adjudicate 裁决循环 ---------------- */
+const ADJ_FAIL_JSON = JSON.stringify({
+  verdict: 'request_changes', confidence: 0.8, pass: false, summary: '未达标',
+  findings: [
+    { severity: 'high', file: 'out.txt', line: '3', msg: '缺少边界校验', hint: '加判空' },
+    { severity: 'low', msg: '命名可改进' },
+  ],
+})
+const ADJ_PASS_JSON = JSON.stringify({ verdict: 'approve', confidence: 0.9, pass: true, summary: '达标', findings: [] })
+const ADJ_CFG = {
+  ...CFG,
+  adjudicationsDir: path.join(DIR, 'adjudications'),
+  adjudicateMaxAttempts: 2,
+  reviewsDir: path.join(DIR, 'reviews'),
+  historyFile: '',
+}
+
+t('buildRedoBrief: 严重度排序 + 带 id/位置/hint + must_have 前置', () => {
+  const b = buildRedoBrief([
+    { id: 'F2', severity: 'low', msg: '小问题' },
+    { id: 'F1', severity: 'high', file: 'a.js', line: 9, msg: '大问题', hint: '修这里' },
+  ], '必须有单测')
+  assert.ok(b.includes('必须有单测'))
+  assert.ok(b.indexOf('大问题') < b.indexOf('小问题'))
+  assert.ok(b.includes('a.js:9') && b.includes('修这里'))
+})
+
+await at('adjudicate: 缺 goal 且无 run_id → 报错', async () => {
+  const r = await adjudicate(ADJ_CFG, { files: ['x'] }, { chat: async () => ADJ_PASS_JSON })
+  assert.equal(r.ok, false)
+  assert.match(r.error, /goal/)
+})
+
+await at('adjudicate: 不存在的 run_id → fail-closed', async () => {
+  const r = await adjudicate(ADJ_CFG, { run_id: 'adj20990101-abcdef' }, { chat: async () => ADJ_PASS_JSON })
+  assert.equal(r.ok, false)
+  assert.match(r.error, /不存在/)
+})
+
+await at('adjudicate: 首次未过 → redo_required 带 brief；续跑再败 → escalated', async () => {
+  const chat = async () => ADJ_FAIL_JSON
+  const r1 = await adjudicate(ADJ_CFG, {
+    goal: '写个函数', plan: '取舍：无（测试）', must_have: '必须判空',
+    files: [{ label: 'out', text: 'v1' }], author_model: 'exec-model',
+  }, { chat })
+  assert.equal(r1.ok, true)
+  assert.equal(r1.status, 'redo_required')
+  assert.equal(r1.attempt, 1)
+  assert.match(r1.run_id, /^adj\d{8}-[0-9a-f]{6}$/)
+  assert.ok(r1.redo_brief.includes('缺少边界校验'))
+  assert.ok(r1.redo_brief.includes('必须判空'))
+  assert.ok(r1.review_id)
+
+  const run = loadRun(ADJ_CFG, r1.run_id)
+  assert.equal(run.status, 'active')
+  assert.equal(run.attempts.length, 1)
+  assert.equal(run.goal, '写个函数') // 续跑沿用首次 goal
+
+  const r2 = await adjudicate(ADJ_CFG, {
+    run_id: r1.run_id,
+    files: [{ label: 'out', text: 'v2 仍不合格' }],
+  }, { chat })
+  assert.equal(r2.status, 'escalated')
+  assert.equal(r2.attempt, 2)
+  assert.equal(r2.attempts.length, 2)
+  assert.ok(r2.options.length >= 2)
+  const run2 = loadRun(ADJ_CFG, r1.run_id)
+  assert.equal(run2.status, 'escalated')
+})
+
+await at('adjudicate: 一次通过 → passed；终态拒绝新尝试；escalated 后 accept → accepted', async () => {
+  let calls = 0
+  const chat = async () => { calls++; return calls === 1 ? ADJ_FAIL_JSON : ADJ_PASS_JSON }
+  const r1 = await adjudicate(ADJ_CFG, { goal: 'g2', files: ['x'] }, { chat })
+  assert.equal(r1.status, 'redo_required')
+  const r2 = await adjudicate(ADJ_CFG, { run_id: r1.run_id, files: ['y-fixed'] }, { chat })
+  assert.equal(r2.status, 'passed')
+  assert.equal(r2.attempt, 2)
+  const r3 = await adjudicate(ADJ_CFG, { run_id: r1.run_id, files: ['z'] }, { chat })
+  assert.equal(r3.ok, false)
+  assert.match(r3.error, /已通过/)
+
+  // accept 只允许 escalated
+  const bad = await adjudicate(ADJ_CFG, { run_id: r1.run_id, decision: 'accept' }, { chat })
+  assert.equal(bad.ok, false)
+
+  // 造一个 escalated run 再 accept
+  const chatFail = async () => ADJ_FAIL_JSON
+  const e1 = await adjudicate(ADJ_CFG, { goal: 'g3', files: ['a'] }, { chat: chatFail })
+  const e2 = await adjudicate(ADJ_CFG, { run_id: e1.run_id, files: ['b'] }, { chat: chatFail })
+  assert.equal(e2.status, 'escalated')
+  const acc = await adjudicate(ADJ_CFG, { run_id: e1.run_id, decision: 'accept', note: '用户拍板' }, { chat: chatFail })
+  assert.equal(acc.status, 'accepted')
+  assert.equal(loadRun(ADJ_CFG, e1.run_id).decision.action, 'accept')
+})
+
+await at('adjudicate: 裁判失败 → judge_error 不占额度', async () => {
+  const { Fail } = await import('../lib/llm.js')
+  // 裁判全链路失败（含 failover）→ review ok:false → judge_error
+  const dead = async () => { throw new Fail('timeout', 'boom') }
+  const r1 = await adjudicate(ADJ_CFG, { goal: 'g4', files: ['x'] }, { chat: dead })
+  assert.equal(r1.status, 'judge_error')
+  assert.equal(r1.attempt, 1)
+  const r2 = await adjudicate(ADJ_CFG, { run_id: r1.run_id, files: ['y'] }, { chat: async () => ADJ_PASS_JSON })
+  assert.equal(r2.status, 'passed')
+  assert.equal(r2.attempt, 1) // 裁判失败没消耗尝试次数
+
+  // 无 files 又无 run_id（新建）→ 报错且不调裁判
+  const r3 = await adjudicate(ADJ_CFG, { goal: 'g5' }, { chat: async () => ADJ_PASS_JSON })
+  assert.equal(r3.ok, false)
+  assert.match(r3.error, /需要 files/)
+  assert.ok(r3.run_id) // 状态已落盘，可用该 run_id 补交 files 续跑（只读查询能读回）
+  const q3 = await adjudicate(ADJ_CFG, { run_id: r3.run_id }, { chat: async () => ADJ_PASS_JSON })
+  assert.equal(q3.ok, true)
+  assert.equal(q3.status, 'active')
+})
+
+t('renderAdjudication: redo_required / escalated / 失败 三种视图', () => {
+  assert.match(renderAdjudication({ ok: false, error: 'x' }), /失败/)
+  const redo = renderAdjudication({ ok: true, status: 'redo_required', run_id: 'adj20260101-abc123', attempt: 1, redo_brief: 'BRIEF', findings: [{ severity: 'high', msg: 'm', file: 'f' }] })
+  assert.match(redo, /打回要求/)
+  assert.match(redo, /BRIEF/)
+  const esc = renderAdjudication({ ok: true, status: 'escalated', run_id: 'adj20260101-abc123', options: ['a', 'b'] })
+  assert.match(esc, /升级给用户/)
+  // options 本身不带序号，渲染层加序号——不能双重编号
+  assert.match(esc, /1\. a/)
+  assert.ok(!/1\. 1\./.test(renderAdjudication({ ok: true, status: 'escalated', run_id: 'x', options: ['accept —— 采纳'] })))
+})
+
+t('newRunId: 恒为 adj<日期>-<6位hex>（自己生成的 id 必须能被 RUN_ID_RE 读回）', () => {
+  for (let i = 0; i < 100; i++) assert.match(newRunId(), /^adj\d{8}-[0-9a-f]{6}$/)
+})
+
+await at('adjudicate: must_have 存在时 pass=null 不放行（fail-closed 打回）', async () => {
+  // 裁判漏填 pass（null）但口头 approve_with_changes 且只有 low——有 must_have 时不得当通过
+  const lax = async () => JSON.stringify({ verdict: 'approve_with_changes', confidence: 0.6, pass: null, summary: '还行', findings: [{ severity: 'low', msg: '小瑕疵' }] })
+  const r1 = await adjudicate(ADJ_CFG, { goal: 'g6', must_have: '必须判空', files: ['x'] }, { chat: lax })
+  assert.equal(r1.status, 'redo_required')
+  // 无 must_have 时同样的结论可放行（pass=null 是无硬性要求的合法形态）
+  const r2 = await adjudicate(ADJ_CFG, { goal: 'g6b', files: ['x'] }, { chat: lax })
+  assert.equal(r2.status, 'passed')
+})
+
+await at('adjudicate: 状态目录不可写 → persist_error 且不调用任何模型', async () => {
+  const blocker = path.join(DIR, 'not-a-dir')
+  fs.writeFileSync(blocker, 'x') // 用普通文件冒充目录：mkdir 必失败
+  let calls = 0
+  const chat = async () => { calls++; return ADJ_PASS_JSON }
+  const r = await adjudicate({ ...ADJ_CFG, adjudicationsDir: blocker }, { goal: 'g7', files: ['x'] }, { chat })
+  assert.equal(r.ok, false)
+  assert.equal(r.status, 'persist_error')
+  assert.equal(calls, 0) // 未落盘前不烧模型调用
+})
+
+await at('adjudicate: 只传 run_id 只读查询状态，不发起新尝试', async () => {
+  let calls = 0
+  const chat = async () => { calls++; return ADJ_FAIL_JSON }
+  const r1 = await adjudicate(ADJ_CFG, { goal: 'g8', files: ['x'] }, { chat })
+  assert.equal(r1.status, 'redo_required')
+  const before = calls
+  const q = await adjudicate(ADJ_CFG, { run_id: r1.run_id }, { chat })
+  assert.equal(q.ok, true)
+  assert.equal(q.status, 'active')
+  assert.equal(q.attempt, 1)
+  assert.equal(calls, before) // 查询不调裁判
+})
+
+await at('adjudicate: escalated 后提高 max_attempts 随新 files 续跑 → 回到 redo_required；accept 记录来源', async () => {
+  const chatFail = async () => ADJ_FAIL_JSON
+  const e1 = await adjudicate(ADJ_CFG, { goal: 'g9', files: ['a'], plan: '取舍：无（测试）' }, { chat: chatFail })
+  const e2 = await adjudicate(ADJ_CFG, { run_id: e1.run_id, files: ['b'] }, { chat: chatFail })
+  assert.equal(e2.status, 'escalated')
+  assert.ok(e2.options.some((o) => o.includes('不要自行')))
+  // 用户授权加轮次 + 新交付物：状态回 active，本次失败（第3次）未达新上限 4 → 打回而非再次升级
+  const e3 = await adjudicate(ADJ_CFG, { run_id: e1.run_id, files: ['c'], max_attempts: 4, plan: '取舍：无（测试2）' }, { chat: chatFail })
+  assert.equal(e3.status, 'redo_required')
+  assert.equal(e3.attempt, 3)
+  const run = loadRun(ADJ_CFG, e1.run_id)
+  assert.equal(run.max_attempts, 4)
+  assert.equal(run.plan, '取舍：无（测试2）') // 续跑 plan 更新已落盘，不再静默忽略
+  // 走到上限再次 escalated 后 accept：decision 如实标注未经核实的转达来源
+  const e4 = await adjudicate(ADJ_CFG, { run_id: e1.run_id, files: ['d'] }, { chat: chatFail })
+  assert.equal(e4.status, 'escalated')
+  const acc = await adjudicate(ADJ_CFG, { run_id: e1.run_id, decision: 'accept', note: '用户说先这样' }, { chat: chatFail })
+  assert.equal(acc.status, 'accepted')
+  const run2 = loadRun(ADJ_CFG, e1.run_id)
+  assert.equal(run2.decision.source, 'agent_relayed_unverified')
+  assert.equal(run2.decision.human_reviewed, false)
+})
+
+await at('adjudicate: files 传 JSON 字符串续跑不再被查询吞掉', async () => {
+  const chat = async () => ADJ_FAIL_JSON
+  const r1 = await adjudicate(ADJ_CFG, { goal: 'gs', files: ['v1'] }, { chat })
+  assert.equal(r1.status, 'redo_required')
+  const before = loadRun(ADJ_CFG, r1.run_id).attempts.length
+  // 宿主 AI 常把数组序列化成字符串（files.js r20261211 的同款坑）
+  const r2 = await adjudicate(ADJ_CFG, {
+    run_id: r1.run_id,
+    files: JSON.stringify([{ label: 'out', text: 'v2' }]),
+  }, { chat })
+  assert.equal(r2.status, 'escalated') // 第二次失败 → 升级，证明提交真的送审了
+  assert.equal(loadRun(ADJ_CFG, r1.run_id).attempts.length, before + 1)
+})
+
+await at('adjudicate: 只读查询带新参数也会更新并落盘（授权不被吞）', async () => {
+  const chatFail = async () => ADJ_FAIL_JSON
+  const e1 = await adjudicate(ADJ_CFG, { goal: 'gq', files: ['a'] }, { chat: chatFail })
+  const e2 = await adjudicate(ADJ_CFG, { run_id: e1.run_id, files: ['b'] }, { chat: chatFail })
+  assert.equal(e2.status, 'escalated')
+  // 不带 files、只带 max_attempts：仍是查询，但授权必须生效
+  const q = await adjudicate(ADJ_CFG, { run_id: e1.run_id, max_attempts: 5, plan: '取舍：无（q）' }, { chat: chatFail })
+  assert.equal(q.ok, true)
+  assert.equal(q.status, 'active') // 提高上限超过已判次数 → 退出 escalated
+  assert.equal(q.max_attempts, 5)
+  const run = loadRun(ADJ_CFG, e1.run_id)
+  assert.equal(run.max_attempts, 5)
+  assert.equal(run.plan, '取舍：无（q）')
+})
+
+await at('adjudicate: decision 与 files 同传 → 显式拒绝，不静默吞交付物', async () => {
+  const chatFail = async () => ADJ_FAIL_JSON
+  const e1 = await adjudicate(ADJ_CFG, { goal: 'gd', files: ['a'] }, { chat: chatFail })
+  await adjudicate(ADJ_CFG, { run_id: e1.run_id, files: ['b'] }, { chat: chatFail })
+  const r = await adjudicate(ADJ_CFG, { run_id: e1.run_id, decision: 'accept', files: ['c'] }, { chat: chatFail })
+  assert.equal(r.ok, false)
+  assert.match(r.error, /互斥/)
+  assert.equal(loadRun(ADJ_CFG, e1.run_id).status, 'escalated') // 没有被误采纳
+})
+
+await at('adjudicate: review() 抛错 → 结构化 judge_error 且续跑更新已落盘', async () => {
+  // files 传非法类型（数字）→ resolveFiles throw → 不再直穿
+  const r1 = await adjudicate(ADJ_CFG, { goal: 'ge', files: 123 }, { chat: async () => ADJ_PASS_JSON })
+  assert.equal(r1.ok, false)
+  assert.equal(r1.status, 'judge_error')
+  assert.match(r1.error, /files/)
+  const run = loadRun(ADJ_CFG, r1.run_id)
+  assert.equal(run.attempts.length, 1)
+  assert.equal(run.attempts[0].ok, false)
+  // 续跑带新 plan（缺取舍声明会让 review throw）→ 更新仍应落盘
+  const r2 = await adjudicate(ADJ_CFG, { run_id: r1.run_id, files: ['ok'], plan: '没有取舍声明' }, { chat: async () => ADJ_PASS_JSON })
+  assert.equal(r2.status, 'judge_error')
+  assert.equal(loadRun(ADJ_CFG, r1.run_id).plan, '没有取舍声明') // throw 后更新不再丢
+})
+
+await at('adjudicate: 同一 run_id 并行提交串行化，不丢 attempt', async () => {
+  const chat = async () => ADJ_FAIL_JSON
+  const r1 = await adjudicate(ADJ_CFG, { goal: 'gp', files: ['a'] }, { chat })
+  assert.equal(r1.status, 'redo_required')
+  // 并发两次续跑：无锁时会互相覆写丢一次 attempt
+  const [p1, p2] = await Promise.all([
+    adjudicate(ADJ_CFG, { run_id: r1.run_id, files: ['b'] }, { chat }),
+    adjudicate(ADJ_CFG, { run_id: r1.run_id, files: ['c'] }, { chat }),
+  ])
+  const run = loadRun(ADJ_CFG, r1.run_id)
+  assert.equal(run.attempts.filter((a) => a.ok === true).length, 3) // 首检 + 两次续跑都留下了
+  assert.equal(p1.status, 'escalated')
+  assert.equal(p2.status, 'escalated') // 第二个看到的也是终态后的失败
+})
+
+t('buildRedoBrief: findings 为空时给自查兜底行，不给空简报', () => {
+  const b = buildRedoBrief([], '')
+  assert.ok(b.includes('未列出具体问题'))
+})
+
+await at('ai_review_record: reviews 目录里有同名目录不再毒化"最近一次"', async () => {
+  const dir = path.join(DIR, 'reviews-poison')
+  fs.mkdirSync(dir, { recursive: true })
+  // 目录名伪装成合法 review_id（比真实文件更新也无所谓——目录不是文件）
+  fs.mkdirSync(path.join(dir, 'r20260101-deadbeef.json'))
+  const realId = 'r20260102-aaa111'
+  fs.writeFileSync(path.join(dir, `${realId}.json`), JSON.stringify({
+    review_id: realId, ts: 'x', goal: 'g', verdict: 'approve', pass: true,
+    findings: [], withdrawn_findings: [],
+  }))
+  const v = recordReviewView({ reviewsDir: dir, resolutionsFile: path.join(dir, 'no.jsonl') }, {})
+  assert.equal(v.ok, true)
+  assert.equal(v.review_id, realId)
+})
+
+t('renderResolution: saved:false 时给出落盘失败警告', () => {
+  const out = renderResolution({ ok: true, review_id: 'r1', saved: false, stats: {}, items: [] })
+  assert.match(out, /未能写入磁盘/)
+})
+
+await at('adjudicate: 注入的 resolveModel 转发给裁判（裸名解析为完整 id 后调用）', async () => {
+  const judgeModels = []
+  const chat = async (cfg, model) => { judgeModels.push(model); return ADJ_PASS_JSON }
+  const resolveModel = async (cfg, m) => ({ id: m.startsWith('prov/') ? m : `prov/${m}`, resolved: true }) // review 内部可能解析两次，mock 须幂等
+  const r = await adjudicate(ADJ_CFG, { goal: 'g10', files: ['x'], model: 'judge-bare' }, {
+    chat, resolveModel,
+  })
+  assert.equal(r.status, 'passed')
+  assert.ok(judgeModels.includes('prov/judge-bare'), JSON.stringify(judgeModels))
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)

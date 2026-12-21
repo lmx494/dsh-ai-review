@@ -62,8 +62,15 @@ for (const h of history) {
   newFromPlan += pa.new ?? 0
 }
 
-// 采纳统计：只统计有执行方声明的 finding
-const declared = resolutions.flatMap(r => (r.items || []).map(i => ({
+// 采纳统计：只统计有执行方声明的 finding。
+// 同一 review 允许多次补充声明（resolve.js 语义：查看时取最后一条），
+// 所以先按 review_id 去重只留最后一行，再统计——否则改一次声明就重复计数。
+const latestResolutions = new Map()
+for (const r of resolutions) {
+  if (r && r.review_id) latestResolutions.set(r.review_id, r)
+}
+const effectiveResolutions = [...latestResolutions.values()]
+const declared = effectiveResolutions.flatMap(r => (r.items || []).map(i => ({
   id: i.id,
   action: i.action,
   severity: i.severity ?? null,
@@ -74,13 +81,21 @@ for (const d of declared) {
   if (d.action in byAction) byAction[d.action]++
   else byAction.missing++
 }
-const needsHuman = resolutions.filter(r => r.needs_human && r.needs_human.length).length
-const humanReviewed = resolutions.filter(r => r.human_reviewed === true).length
+const needsHuman = effectiveResolutions.filter(r => r.needs_human && r.needs_human.length).length
+const humanReviewed = effectiveResolutions.filter(r => r.human_reviewed === true).length
 
-// 未声明处理的 finding：声明过的 finding 数 vs 裁决后实际保留的 finding 数
+// 未声明处理的 finding：声明过的 finding 数 vs 各次审查实际保留的 finding 数。
+// 口径必须覆盖所有成功审查：plan 两遍审查的保留数 = upheld+downgraded+new
+// （findings_count 是累计值不能直接用）；无 plan/裁决失败的保留数 = findings_count。
 const declaredCount = byAction.fixed + byAction.partially_fixed + byAction.not_fixed + byAction.disputed
-const keptFindings = upheld + downgraded + newFromPlan
-const undeclared = Math.max(0, keptFindings - declaredCount)
+let keptFindingsAll = 0
+for (const h of history) {
+  if (h.ok !== true) continue
+  const pa = h.plan_adjudication
+  if (pa && pa.status === 'applied') keptFindingsAll += (pa.upheld ?? 0) + (pa.downgraded ?? 0) + (pa.new ?? 0)
+  else keptFindingsAll += h.findings_count ?? 0
+}
+const undeclared = Math.max(0, keptFindingsAll - declaredCount)
 
 // 采纳率口径（严格）：fixed 占已声明条目的比例。
 // 分母只算"要求处理"的条目：fixed + partially_fixed + not_fixed + disputed。
@@ -110,10 +125,11 @@ const report = {
     downgraded: downgraded,
     withdrawn_by_plan: withdrawn,
     new_from_plan: newFromPlan,
-    kept_findings: keptFindings,
+    kept_findings: keptFindingsAll,
   },
   adoption: {
-    resolutions: resolutions.length,
+    resolutions: effectiveResolutions.length,
+    resolution_rows: resolutions.length,
     declared_findings: declaredCount,
     ...byAction,
     undeclared_findings: undeclared,
@@ -143,7 +159,7 @@ if (json) {
   console.log('  plan 裁决后      维持 ' + r.upheld + '，降级 ' + r.downgraded + '，新增 ' + r.new_from_plan + '，撤销 ' + r.withdrawn_by_plan + ' → 保留 ' + r.kept_findings)
   console.log('')
   console.log('采纳声明')
-  console.log('  声明次数         ' + a.resolutions + '，覆盖 finding ' + a.declared_findings + ' 条')
+  console.log('  声明次数         ' + a.resolutions + ' 个审查（共 ' + a.resolution_rows + ' 行声明，按 review 取最后一条），覆盖 finding ' + a.declared_findings + ' 条')
   console.log('  已修 fixed       ' + a.fixed)
   console.log('  部分修 partially ' + a.partially_fixed)
   console.log('  未修 not_fixed   ' + a.not_fixed)

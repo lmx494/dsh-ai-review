@@ -79,6 +79,7 @@ Nothing else to configure. `reviewerModel` is the only field you really need.
 - **Record panel** (DSH web client): a "审查记录" button above the composer and in the sidebar opens a list of past reviews — verdict, finding counts, adoption state and items needing human review — with a detail page rendered from the stored record (same `renderRecordCard` output). List entries can be deleted (click once to arm a confirmation state, click again to confirm — deletions are irreversible). Served by `/ai-review/api/records`, `/ai-review/api/record` and `POST /ai-review/api/records/delete`; all three go through the host's own admission check (`connection.admit`), so an unauthenticated browser request gets 401 and a cross-origin one 403 — same as the host's own `/api` routes. Records can quote reviewed document content, so the check is fail-closed and there is no weaker fallback fence: a host with no `connection` service gets 403, a host check that throws or returns no verdict gets 503, and an older host that only exposes `requestRejection` (pass/fail, no identity) gets 503 as well. Requires DSH ≥ 0.2.3
 - **Record card** `ai_review_record({review_id?})`: read-only. Assembles the stored review and adoption declaration into one compact card — pass-1 findings, pass-2 adjudication, retained/withdrawn items, who fixed what, what still needs human review. Pure code, no model call, no network
 - **Adoption declaration** `ai_review_resolve({review_id, items})`: the author declares `fixed / partially_fixed / not_fixed / disputed` per finding id (F1, F2…; withdrawn items W1…). No model call; `not_fixed`/`disputed` items are flagged "needs human review" and recorded as `source: 'author_claim'`, `human_reviewed: false`
+- **Adjudication loop** `ai_adjudicate({goal, files, plan?, must_have?, max_attempts?})`: first attempt fails → `redo_required` with a redo brief (the agent fixes the deliverable and resubmits with the same `run_id`); failing again at the attempt cap (default 2) → `escalated`, which stops the loop and presents the verdict/findings/options to the user for their own decision — the agent must not self-accept (`decision:"accept"` only after the user explicitly agrees; recorded as `agent_relayed_unverified`). Passing is fail-closed (with `must_have`, the judge's explicit `pass:true` is required; critical/high findings never pass). Each attempt runs the full `ai_review` chain with its own `review_id`; run state persists under `~/.dsh/ai-review/adjudications/` and is queryable by `run_id` alone. The session model (model selector) always executes — it writes/edits real files with its host tools and submits paths in `files`; the plugin never generates deliverables itself. To switch executor, switch the session model and resume with the same `run_id`
 - Advisory only: never modifies the reviewed object
 
 ## Configuration
@@ -96,7 +97,8 @@ Nothing else to configure. `reviewerModel` is the only field you really need.
   "maxLookupRounds": 2,
   "planBlindReview": true,
   "requirePlan": false,
-  "historyEnabled": true
+  "historyEnabled": true,
+  "adjudicateMaxAttempts": 2
 }
 ```
 
@@ -121,7 +123,7 @@ ai_review({
 
 ## Usage convention
 
-Type `/review <judge-model> <task>` in the input box: the execution model finishes the task first, then submits its output to the named judge model for independent review. The plugin registers this slash command itself (`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`); the handler steers the current agent with the review request instead of running a review directly. Use `auto` (or omit the model) to fall back to the configured default route.
+Type `/review <judge-model> <task>` in the input box: the execution model finishes the task first, then submits its output to the named judge model for independent review. The plugin registers this slash command itself (`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`); the handler steers the current agent with the review request instead of running a review directly. Use `auto` (or omit the model) to fall back to the configured default route. The steer drives the `ai_adjudicate` loop: a first failure comes back as `redo_required` (fix and resubmit under the same `run_id`), a failure at the attempt cap comes back as `escalated` — the agent stops, presents the findings and options to you, and waits for your decision instead of deciding on its own.
 
 ## Design doc
 
@@ -139,7 +141,7 @@ Reads `~/.dsh/ai-review/history.jsonl` and `resolutions.jsonl` and reports how m
 ## Tests
 
 ```bash
-npm test   # 103 offline tests with injected mock chat, no network
+npm test   # 129 offline tests with injected mock chat, no network
 ```
 
 ---
@@ -219,6 +221,7 @@ ai_review_resolve({review_id, items: [{id: "F1", action: "fixed", change: "补�
 - **记录面板**（DSH 网页客户端）：输入框上方和侧边栏各有一个"审查记录"按钮，点开是历史审查列表——结论、问题数、采纳状态、待人工复核项，点进去看由 `renderRecordCard` 拼好的详情。列表项可以删除：点一次进入待确认态，再点才真正删除（不可恢复，防误触）。数据来自 `/ai-review/api/records`、`/ai-review/api/record` 与 `POST /ai-review/api/records/delete`，三者都只走宿主自己的会话鉴权（`connection.admit`）：未登录 401、跨域 403；宿主没有 `connection` 服务 403，宿主判定出错或给不出身份 503——鉴权不可用时一律拒绝，没有更弱的兜底围栏（需要 DSH ≥ 0.2.3）
 - **记录卡片** `ai_review_record({review_id?})`：只读。把存档与采纳声明拼成一张紧凑卡片——第一遍 findings、第二遍裁决、保留/撤销的条目、谁改了什么、哪些仍待人工复核。纯代码拼接，不调模型、不联网
 - **采纳声明** `ai_review_resolve({review_id, items})`：执行方按 finding id（F1、F2…，被撤销项 W1…）声明 `fixed / partially_fixed / not_fixed / disputed`。不调模型；不改不写的必须给理由；未修改、有异议的条目标为"需要人工复核"，记录标 `source: 'author_claim'`、`human_reviewed: false`
+- **裁决循环** `ai_adjudicate({goal, files, plan?, must_have?, max_attempts?})`：第一次不合格 → `redo_required` 并附打回要求（执行方按要求修正、带同一 `run_id` 重新提交）；到尝试上限仍不合格（默认 2 次）→ `escalated`，停下把结论/findings/选项呈现给用户自己决定——agent 不得自行 accept（只有用户明确同意后才可传 `decision:"accept"`，记录标 `agent_relayed_unverified`）。通过判定 fail-closed（有 `must_have` 时必须裁判显式 `pass:true`，critical/high 永不通过）。每轮走完整 `ai_review` 链路、各有独立 `review_id`；运行状态存 `~/.dsh/ai-review/adjudications/`，只传 `run_id` 即可只读查询。执行者始终是会话里的模型（选择器里的模型）：它用宿主文件工具写/改真实文件并以路径放进 `files`，插件只裁判不代跑生成；想换执行者就切会话模型、带同一 `run_id` 续跑即可
 - 只给意见，不执行：永不修改被审对象
 
 ## 配置
@@ -236,7 +239,8 @@ ai_review_resolve({review_id, items: [{id: "F1", action: "fixed", change: "补�
   "maxLookupRounds": 2,
   "planBlindReview": true,
   "requirePlan": false,
-  "historyEnabled": true
+  "historyEnabled": true,
+  "adjudicateMaxAttempts": 2
 }
 ```
 
@@ -261,7 +265,7 @@ ai_review({
 
 ## 使用约定
 
-输入框写 `/review <裁判模型> <任务>`：执行模型完成任务后把产出送指定裁判模型独立审查。该斜杠命令由插件自己注册（`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`），handler 用 steer 把审查请求交给当前 agent，不直接发起审查；裁判模型写 `auto` 或留空则走插件默认路由。
+输入框写 `/review <裁判模型> <任务>`：执行模型完成任务后把产出送指定裁判模型独立审查。该斜杠命令由插件自己注册（`ctx.inject(['commands'], ...)` → `commands.register({name: 'review'})`），handler 用 steer 把审查请求交给当前 agent，不直接发起审查；裁判模型写 `auto` 或留空则走插件默认路由。steer 驱动的是 `ai_adjudicate` 裁决循环：第一次不合格返回 `redo_required`（按打回要求修正后带同一 `run_id` 重新提交），到尝试上限仍不合格返回 `escalated`——agent 停下把 findings 与选项呈现给你、等你决定，不再自行收尾。
 
 ## 设计文档
 
@@ -279,5 +283,5 @@ node scripts/review-stats.mjs --json     # 机读格式
 ## 测试
 
 ```bash
-npm test   # 80 项离线测试，注入 mock chat，不碰网络
+npm test   # 129 项离线测试，注入 mock chat，不碰网络
 ```

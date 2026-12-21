@@ -26,12 +26,13 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { chat, Fail } from './lib/llm.js'
 import { review } from './lib/review.js'
+import { adjudicate } from './lib/judge.js'
 import { readHistoryStats, recordReview } from './lib/history.js'
-import { renderRecordCard, renderResolution, renderReview } from './lib/render.js'
+import { renderRecordCard, renderResolution, renderReview, renderAdjudication } from './lib/render.js'
 import { listReviewSummaries, recordReviewView, resolveReview, deleteReviewRecord } from './lib/resolve.js'
 import { toLosslessJson } from './lib/json-util.js'
 import { createRequestGate, NO_AUTH_MESSAGE } from './lib/trust.js'
-import { getCatalogIds, splitModelPrefix } from './lib/model-catalog.js'
+import { getCatalogIds, splitModelPrefix, resolveModel } from './lib/model-catalog.js'
 
 export const name = 'ai-review'
 export const version = createRequire(import.meta.url)('./package.json').version
@@ -71,6 +72,9 @@ const DEFAULTS = {
   historyFile: path.join(NEW_DIR, 'history.jsonl'),
   reviewsDir: path.join(NEW_DIR, 'reviews'),        // 每次审查的 finding 存档（供 ai_review_resolve 按 id 查找；不存源码）
   resolutionsFile: path.join(NEW_DIR, 'resolutions.jsonl'), // 执行方采纳声明（自述，human_reviewed:false）
+  // ---- 裁决循环（ai_adjudicate）----
+  adjudicationsDir: path.join(NEW_DIR, 'adjudications'),    // 每个裁决运行的状态文件（attempts/verdict/run_id）
+  adjudicateMaxAttempts: 2,                                 // 默认尝试次数：首检 + 1 次打回重做；钳 1-5
 }
 
 function expandHome(p) {
@@ -98,7 +102,7 @@ export function mergeConfig(raw = {}) {
   for (const k of Object.keys(DEFAULTS)) {
     if (local[k] !== undefined) cfg[k] = local[k]
   }
-  for (const k of ['baseUrl', 'apiKeyFile', 'rootDir', 'historyFile', 'reviewsDir', 'resolutionsFile']) {
+  for (const k of ['baseUrl', 'apiKeyFile', 'rootDir', 'historyFile', 'reviewsDir', 'resolutionsFile', 'adjudicationsDir']) {
     if (cfg[k]) cfg[k] = expandHome(cfg[k])
   }
   for (const k of ['reviewerFallbacks', 'panelModels']) {
@@ -118,6 +122,7 @@ const TOOL_DESCRIPTION = [
   '3. author_model 填产出方模型名（若宿主未自动透传），插件按模型家族做同源拦截；',
   '4. 传入 git 仓库内文件或 root_dir 时，裁判可受控执行最多几轮只读查证（read_lines/grep）核对调用方与类型定义；',
   '5. 双异源模型交叉审查（panel: true）只在用户明确要求时使用，不要自行开启；每条 finding 的引文会做原文与行号反查（只核验引文能否定位，不核验结论对错）。',
+  '6. 需要"不合格打回重做、到上限交用户决定"的闭环时，用 ai_adjudicate（裁决循环），不要只调一次 ai_review 就自行声明 fixed 收尾。',
   '只给意见，不执行：永不修改被审对象。',
 ].join('\n')
 //数组后面.join就是把这个一行行的数组变成更好的格式化的东西
@@ -212,6 +217,64 @@ const RESOLVE_TOOL = {
     return toLosslessJson(resolveReview(CURRENT, { ...args, author_model: authorModel }))
   },
   presentCall: (args) => ({ card: 'generic', title: 'ai_review_resolve', rawInput: { review_id: String(args?.review_id ?? '') } }),
+}
+
+/* ============================== ai_adjudicate 工具（裁决循环） ============================== */
+
+const ADJUDICATE_DESCRIPTION = [
+  '裁决模式：执行产出 → 异源裁判对照规划书评判 → 不合格打回重做并给出具体要求 → 仍不合格升级给用户决定。',
+  '用法（agent 在环，默认）：',
+  '1. 首次调用：传 goal + 本次交付物 files（可选 plan/must_have/focus/author_model）。默认最多 2 次尝试（配置 adjudicateMaxAttempts，参数 max_attempts 可调，钳 1-5）。',
+  '2. 返回 redo_required 时：按 redo_brief 逐条修正交付物（真的改文件/重写文本，不要只口头说已改），再带同一 run_id + 完整新 files 调用。续跑时传入的 plan/must_have/focus/author_model/max_attempts 会更新运行记录（不传则沿用首次值；goal 不可中途更换）。',
+  '3. 返回 escalated 时：立即停下，把 verdict/summary/findings 与 options 如实呈现给用户，并结束本轮等待用户回复。未经用户在后续消息中明确表示接受，禁止自行传 decision:"accept"，也不要自行继续重做。用户同意接受后才可带 decision:"accept" + run_id + note（填用户原话要点）调用；用户要求继续时，用同一 run_id 提交修正后的新 files（换会话模型接手也可以，需更多轮次时同时传更大的 max_attempts）。',
+  '只传 run_id（不传 files/decision）可只读查询该运行当前状态。',
+  '执行者始终是会话模型（选择器里的模型）：由它用文件工具写/改真实文件、把路径（如 ["src/pid.c"]）作为 files 提交；插件只裁判与计数，不代跑生成。',
+  '每轮审查走完整 ai_review 链路（独立 review_id，可用 ai_review_record/ai_review_resolve 跟进）；裁决只是建议，最终由人定稿。decision 由 agent 转达、插件无法核实是否真出自用户，记录中如实标注 agent_relayed_unverified。',
+].join('\n')
+
+const ADJUDICATE_TOOL = {
+  name: 'ai_adjudicate',
+  description: ADJUDICATE_DESCRIPTION,
+  parameters: {
+    type: 'object', additionalProperties: false,
+    properties: {
+      goal: { type: 'string', description: '任务目标一句话（新建裁决时必填；续跑用 run_id，goal 不可中途更换）' },
+      files: {
+        type: 'array',
+        description: '本次尝试的交付物：文件路径字符串 / {path,label} / 内联文本 / {text,label}。续跑提交修正版时必填',
+        items: { anyOf: [{ type: 'string' }, { type: 'object' }] },
+      },
+      plan: { type: 'string', description: '施工说明（含取舍声明；续跑传入即更新记录，不传沿用首次值）' },
+      must_have: { type: 'string', description: '硬性要求——裁判据此判定 pass（续跑传入即更新）' },
+      focus: { type: 'string', description: '审查重点（续跑传入即更新）' },
+      author_model: { type: 'string', description: '产出方模型名——裁判按"审查者≠作者"做同源拦截' },
+      run_id: { type: 'string', description: '续跑/查询某次裁决：adj<日期>-<随机>，由首次调用返回' },
+      decision: { type: 'string', description: '仅 escalated 后有效：accept = 人工采纳当前产出。必须在用户明确同意后才可传，禁止自行调用' },
+      note: { type: 'string', description: 'decision=accept 时填用户原话要点（插件无法核实来源，如实记录）' },
+      max_attempts: { type: 'number', description: '可选：最大尝试次数（默认配置 adjudicateMaxAttempts=2，钳 1-5；续跑时传入新值即更新，提高到已判次数之上视为授权继续多轮）' },
+      model: { type: 'string', description: '可选：指定/更换裁判模型（裸名或 provider/model）' },
+      root_dir: { type: 'string', description: '可选：只读补证根目录' },
+      lookup: { type: 'boolean', description: '可选：是否允许白名单目录内受控只读补证' },
+      panel: { type: 'boolean', description: '可选：双异源模型交叉审查（同 ai_review，仅用户明确要求时用）' },
+      diff: { type: 'string', description: '可选：unified diff 文本、diff 文件路径，或 working / staged / HEAD' },
+    },
+  },
+  output: {
+    schema: { type: 'object', additionalProperties: true },
+    render: renderBoth(renderAdjudication),
+  },
+  async execute(args, exec) {
+    const authorModel = String(args?.author_model || exec?.model || exec?.session?.model || '').trim()
+    const cwd = String(exec?.cwd || exec?.workspace || '').trim() || undefined
+    return toLosslessJson(await adjudicate(CURRENT, { ...args, author_model: args?.author_model || authorModel }, {
+      chat, signal: exec?.signal, authorModel, cwd, resolveModel,
+    }))
+  },
+  presentCall: (args) => ({
+    card: 'generic',
+    title: 'ai_adjudicate',
+    rawInput: { run_id: String(args?.run_id ?? ''), goal: String(args?.goal ?? '').slice(0, 120) },
+  }),
 }
 
 /* ============================== 面板 API（/ai-review/api/*） ============================== */
@@ -335,6 +398,11 @@ export function apply(ctx, config) {
     ctx.logger?.info?.('ai-review: ai_review_record registered')
     return () => dispose?.()
   }, 'ai-review: record tool')
+  ctx.effect(() => {
+    const dispose = ctx.tools.register(ADJUDICATE_TOOL)
+    ctx.logger?.info?.('ai-review: ai_adjudicate registered (maxAttempts=' + cfg.adjudicateMaxAttempts + ')')
+    return () => dispose?.()
+  }, 'ai-review: adjudicate tool')
   // 面板 API（fail-open：没有 webServer 就只保留工具）
   try {
     // 准入闸门：优先用宿主的 connection 服务（同一把尺子 + 浏览器登录 cookie）。
@@ -363,6 +431,69 @@ export function apply(ctx, config) {
     try { GATE?.dispose?.() } catch { /* ok */ }
     GATE = null
   }
+  // 可选：向 workflow-engine 润滑层注册 reviewer 槽位（未安装 workflow-engine 时 fail-open）
+  try {
+    ctx.inject(['workflowBus'], (scoped) => {
+      if (!scoped || typeof scoped.effect !== 'function' || !scoped.workflowBus || typeof scoped.workflowBus.register !== 'function') return;
+      scoped.effect(() => {
+        try {
+          scoped.workflowBus.register(
+            {
+              id: 'ai-review',
+              slot: 'reviewer',
+              version,
+              standaloneCapable: true,
+              capabilities: ['ai_review', 'ai_adjudicate'],
+            },
+            {
+              review: async (request = {}) => {
+                const req = request && typeof request === 'object' ? request : {};
+                const reviewCfg = {
+                  ...CURRENT,
+                  planBlindReview: req.policy === 'fast_check' ? false : CURRENT.planBlindReview,
+                };
+                try {
+                  return await review(reviewCfg, {
+                    goal: req.goal,
+                    files: req.files || [],
+                    plan: req.plan || '',
+                    must_have: req.must_have || '',
+                    ...(req.focus ? { focus: req.focus } : {}),
+                    author_model: req.author_model || '',
+                    ...(req.root_dir ? { root_dir: req.root_dir } : {}),
+                  }, {
+                    chat,
+                    resolveModel,
+                    authorModel: String(req.author_model || ''),
+                    cwd: req.root_dir || CURRENT.rootDir || undefined,
+                  });
+                } catch (e) {
+                  const msg = String(e?.message || e).slice(0, 300);
+                  return {
+                    ok: false,
+                    verdict: 'error',
+                    pass: false,
+                    critique: `REVIEW_ERROR: ${msg}`,
+                    quality: '',
+                    summary: '',
+                    findings: [],
+                    error: msg,
+                  };
+                }
+              },
+            },
+          );
+          ctx.logger?.info?.('ai-review: workflow reviewer slot registered');
+          return () => { try { scoped.workflowBus.unregister?.('ai-review'); } catch { /* ok */ } };
+        } catch (e) {
+          ctx.logger?.warn?.('ai-review: workflow reviewer slot 注册失败 ' + String(e?.message || e).slice(0, 200));
+          return () => {};
+        }
+      }, 'ai-review: workflow reviewer slot');
+    });
+  } catch (e) {
+    ctx.logger?.warn?.('ai-review: workflowBus 注入失败 ' + String(e?.message || e).slice(0, 200));
+  }
   // slash 命令（fail-open：组合里没有 commands 服务就只保留工具）
   try {
     ctx.inject(['commands'], (scoped) => {
@@ -384,11 +515,12 @@ export function apply(ctx, config) {
             const createUserMessage = await loadCreateUserMessage()
             agent.steer(createUserMessage({
               content: [{ type: 'text', text: [
-                `（插件指令）请立即调用 ai_review 工具审查本会话中以下任务的交付物：${parsed.task}`,
+                `（插件指令）请立即调用 ai_adjudicate 工具（裁决循环），审查本会话中以下任务的交付物：${parsed.task}`,
                 `要求：goal 填任务描述；files 从会话上下文挑选该任务对应的交付物（无明确文件时传内联文本）；plan 填本次施工说明（含取舍）；${modelLine}`,
                 '注意：model 严格按上面给出的字符串原样传入，不要自己猜或改写 provider 前缀、也不要静默换成别的模型；解析失败插件会返回清晰错误并列相似候选。',
-                '审查返回后按 findings 逐条处理，处理完调用 ai_review_resolve 按 id 声明采纳情况。',
-                '声明采纳后，向用户给出最终交付（修正后的交付物或结论），不要只停留在审查流程而不回答用户的原始问题。',
+                '循环规则（插件状态机计数，不要绕过）：返回 redo_required = 第一次不合格被打回——按 redo_brief 逐条修正交付物（真的改文件/重写文本），然后带同一 run_id + 完整新 files 再次调用 ai_adjudicate，不要只口头声明已改。',
+                '返回 passed = 已通过——按 findings 处理剩余建议，调用 ai_review_resolve 按 id 声明采纳情况，然后向用户给出最终交付（修正后的交付物或结论），不要只停留在审查流程而不回答用户的原始问题。',
+                '返回 escalated = 第二次仍不合格已升级——立即停下：把 verdict、summary、findings 与 options 如实呈现给用户，请用户决定“接受当前产出 / 换模型 / 继续修改（可同时提高 max_attempts 增加轮次）”，并结束本轮等待用户回复。未经用户后续明确同意，禁止自行传 decision:"accept"，禁止自行继续重做；只有用户明确表示接受后，才带 decision:"accept" + run_id + note（填用户原话要点）调用。',
               ].join('\n') }],
               // 宿主 v4 会话格式只认 producer-owned source：user 或 plugin+form/summary。
               // 这里要把指令喂给模型执行，故用 kind:'user'（同官方 dsh-plan-mode 的 steer 用法）。

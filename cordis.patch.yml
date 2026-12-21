@@ -35,3 +35,5 @@
         # historyEnabled: true        # 审查摘要落盘到 ~/.dsh/ai-review/history.jsonl
         # reviewsDir: '~/.dsh/ai-review/reviews'          # 每次审查的 finding 存档（供 ai_review_resolve 按 id 查找）
         # resolutionsFile: '~/.dsh/ai-review/resolutions.jsonl'  # 执行方采纳声明（自述，human_reviewed:false）
+        # adjudicationsDir: '~/.dsh/ai-review/adjudications'    # 裁决循环（ai_adjudicate）每轮运行的状态文件；不可写时循环拒绝启动
+        # adjudicateMaxAttempts: 2        # 裁决默认最大尝试（首检 + 打回重做），参数 max_attempts 可覆盖，钳 1-5；到上限升级给用户决定

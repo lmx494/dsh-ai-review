@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **裁决循环 `ai_adjudicate`**：执行产出 → 异源裁判评判 → 第一次不合格打回重做（`redo_required` + `redo_brief`，带同一 `run_id` 重新提交）→ 到尝试上限（默认 2 次，`max_attempts` 可调 1-5）仍不合格升级给用户决定（`escalated`：停下呈现结论/findings/选项，等用户拍板；agent 不得自行 `decision:"accept"`，接受记录标 `agent_relayed_unverified`、`human_reviewed:false`）。运行状态落盘 `~/.dsh/ai-review/adjudications/`，只传 `run_id` 可只读查询；执行者始终是会话模型（插件只裁判、不代跑生成——曾设想的 `executor_model` 代跑在发布前删除：直连生成的文本接不进会话上下文、文件工具与落盘，产出也取不回来）。`/review` 命令的 steer 已改走该循环，通过后才用 `ai_review_resolve` 声明采纳。
+
+### Fix
+
+- 裁决通过判定 fail-closed：有 `must_have` 时裁判必须显式 `pass:true`（`pass:null` 漏填不再放行），critical/high findings 永不通过
+- 裁决状态必须先落盘才能开始（目录不可写直接 `persist_error`、不调用模型），各出口落盘失败如实报错，不再返回不可续跑的 `run_id`
+- `newRunId` 改用 `crypto.randomBytes`：旧写法 `Math.random().toString(16)` 会被截掉尾随 0 生成短 id，被自己的 `RUN_ID_RE` 拒之门外
+- 续跑传入的 `plan`/`must_have`/`focus`/`author_model`/`max_attempts` 不再静默忽略（显式传入即更新并落盘；升级后调高 `max_attempts` 并随新交付物提交可继续多轮）
+- 打回简报按 ~2400 字截断（只截条目边界）；escalated 选项去掉与渲染层叠加的双重序号
+
+### Test
+
+- 离线测试 124 → 129 项（新增：run_id 格式恒定、must_have 下 pass=null 不放行、persist_error 不调模型、只读查询不烧调用、升级后调高上限续跑与 accept 来源标注、resolveModel 转发裁判；`/review` steer 断言改为裁决循环三分支）
+
 ## [0.10.5] - 2026-12-11
 
 新增审查记录删除，`/review` 命令的模型名解析放宽。
