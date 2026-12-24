@@ -7,12 +7,12 @@
  * 阅读地图：
  *   DEFAULTS/mergeConfig     配置与本机 settings.json 覆盖
  *   TOOL/apply               宿主接线层
- *   lib/review.js            审查编排：分块送证 / 只读补证闭环 / 反幻觉核验 / Panel 聚合
+ *   lib/review.js            审查编排：分块送证 / 只读补证闭环 / 反幻觉核验
  *   lib/plan-review.js       两遍审查的第二遍：按施工说明裁决第一遍的 findings
  *   lib/render.js            过程视图与采纳情况的 Markdown 排版（纯函数）
  *   lib/resolve.js           审查存档 + 执行方采纳声明（ai_review_resolve）
  *   lib/json-util.js         共用的 JSON 提取与 severity 归一化
- *   lib/models.js            模型家族隔离与按 mode 路由 / Panel 选型
+ *   lib/models.js            模型家族隔离与异源选型
  *   lib/workspace.js         白名单目录内受控只读补证（read_lines/grep/list_files）
  *   lib/verify.js            零 LLM 成本反幻觉对账 + 多模型 findings 合并
  *   lib/history.js           JSONL 审查留痕与统计
@@ -57,8 +57,6 @@ const DEFAULTS = {
   // 两者都没有时 resolveJudgeModel fail-closed 报错，不静默借用别的网关。
   reviewerModel: '',
   reviewerFallbacks: [],
-  panelModels: [],                                  // 可选双模型 Panel 备选池（与 reviewerFallbacks 合并去同源）
-  panelSize: 2,
   reviewTimeoutMs: 180_000,                         // 单次裁判/摘录调用上限
   reviewTotalTimeoutMs: 600_000,                    // 整个 review() 总时限（含摘录+补证+多轮裁判）；0=不限
   evidenceTimeoutMs: 120_000,
@@ -108,7 +106,7 @@ export function mergeConfig(raw = {}) {
   for (const k of ['baseUrl', 'apiKeyFile', 'rootDir', 'historyFile', 'reviewsDir', 'resolutionsFile', 'adjudicationsDir']) {
     if (cfg[k]) cfg[k] = expandHome(cfg[k])
   }
-  for (const k of ['reviewerFallbacks', 'panelModels']) {
+  for (const k of ['reviewerFallbacks']) {
     cfg[k] = Array.isArray(cfg[k]) ? cfg[k].map(String) : []
   }
   return cfg
@@ -120,12 +118,14 @@ const TOOL_DESCRIPTION = [
   '独立审查：把交付物交给异源模型按协议全量审查，返回结构化判定（verdict + 分级 findings + 确定性原文核验）。',
   '适用：写完代码/文档/方案后要第二意见时。支持任意文件与内联文本，不强绑 Git/PR。',
   '用法建议：',
-  '1. plan 填施工说明（目标/方案/自查承诺/取舍），强烈推荐。必须写明取舍：为什么这么做、放弃了什么、已知限制；确实没有就写"取舍：无（原因）"，否则报错。提供后走两遍审查：第一遍裁判看不到 plan，只看交付物盲审；第二遍再拿 plan 裁决第一遍结论——已声明的取舍可撤销或降级对应 finding（须引用 plan 原句），未兑现的自查承诺会作为新问题提出。声明了自查，不等于自查成立；plan 不能豁免 must_have；',
-  '2. plan 要和交付物分开传，不要写进被审文件里，否则第一遍盲审失效；',
-  '3. author_model 填产出方模型名（若宿主未自动透传），插件按模型家族做同源拦截；',
-  '4. 传入 git 仓库内文件或 root_dir 时，裁判可受控执行最多几轮只读查证（read_lines/grep）核对调用方与类型定义；',
-  '5. 双异源模型交叉审查（panel: true）只在用户明确要求时使用，不要自行开启；每条 finding 的引文会做原文与行号反查（只核验引文能否定位，不核验结论对错）。',
-  '6. 需要"不合格打回重做、到上限交用户决定"的闭环时，用 ai_adjudicate（裁决循环），不要只调一次 ai_review 就自行声明 fixed 收尾。',
+  '1. plan 填施工说明（目标/方案/修正记录/取舍），强烈推荐。',
+  '2. 必须写明取舍：为什么这么做、放弃了什么、已知限制；确实没有就写"取舍：无（原因）"。',
+  '3. 修正记录：自审查后发现问题并已修改的，逐条写"问题 → 改在哪（文件:行）→ 改了什么"；没发现问题不写；发现问题但决定不改的，写进取舍并说明原因。修正记录必须可核对，位置不存在的按未兑现处理。',
+  '4. 提供 plan 后走两遍审查：第一遍裁判看不到 plan，只盲审交付物；第二遍拿 plan 裁决第一遍结论。只有取舍能撤销或降级 finding，且须引用 plan 原句；修正记录不能撤销 finding，只供核对。plan 不能豁免 must_have。',
+  '5. author_model 填产出方模型名（若宿主未自动透传），插件按模型家族做同源拦截；',
+  '6. 传入 git 仓库内文件或 root_dir 时，裁判可受控执行最多几轮只读查证（read_lines/grep）核对调用方与类型定义；',
+  '7. 每条 finding 的引文会做原文与行号反查（只核验引文能否定位，不核验结论对错）。',
+  '8. 需要"不合格打回重做、到上限交用户决定"的闭环时，用 ai_adjudicate（裁决循环），不要只调一次 ai_review 就自行声明 fixed 收尾。',
   '只给意见，不执行：永不修改被审对象。',
 ].join('\n')
 //数组后面.join就是把这个一行行的数组变成更好的格式化的东西
@@ -158,7 +158,6 @@ const TOOL = {
       author_model: { type: 'string', description: '产出方模型名——启用"审查者≠作者（含同家族隔离）"校验' },
       root_dir: { type: 'string', description: '可选：只读补证根目录（缺省时若 files 在 git 仓库内则自动探测仓库根）' },
       lookup: { type: 'boolean', description: '可选：是否允许白名单目录内受控只读补证（默认存在根目录时开启）' },
-      panel: { type: 'boolean', description: '可选：双异源模型交叉审查。只在用户明确要求时传 true，不要自行决定' },
     },//类对象第一个参数是type，其他参数是properties
     required: ['goal', 'files'],//required 是必填的意思，这里要求goal和files两个参数必填
   },
@@ -258,7 +257,6 @@ const ADJUDICATE_TOOL = {
       model: { type: 'string', description: '可选：指定/更换裁判模型（裸名或 provider/model）' },
       root_dir: { type: 'string', description: '可选：只读补证根目录' },
       lookup: { type: 'boolean', description: '可选：是否允许白名单目录内受控只读补证' },
-      panel: { type: 'boolean', description: '可选：双异源模型交叉审查（同 ai_review，仅用户明确要求时用）' },
       diff: { type: 'string', description: '可选：unified diff 文本、diff 文件路径，或 working / staged / HEAD' },
     },
   },
@@ -528,8 +526,8 @@ export function apply(ctx, config) {
             const createUserMessage = await loadCreateUserMessage()
             agent.steer(createUserMessage({
               content: [{ type: 'text', text: [
-                `（插件指令）请立即调用 ai_adjudicate 工具（裁决循环），审查本会话中以下任务的交付物：${parsed.task}`,
-                `要求：goal 填任务描述；files 从会话上下文挑选该任务对应的交付物（无明确文件时传内联文本）；plan 填本次施工说明（含取舍）；${modelLine}`,
+                `（插件指令）请先思考如何完成用户任务，写施工说明，若进行了自审则后补充施工记录，在执行用户任务，任务完成后立即调用 ai_adjudicate 工具（裁决循环），审查本会话中以下任务的交付物：${parsed.task}`,
+                `要求：goal 填任务描述；files 即本次任务完成的交付物；plan 填本次施工说明（含取舍）；${modelLine}`,
                 '注意：model 严格按上面给出的字符串原样传入，不要自己猜或改写 provider 前缀、也不要静默换成别的模型；解析失败插件会返回清晰错误并列相似候选。',
                 '循环规则（插件状态机计数，不要绕过）：返回 redo_required = 第一次不合格被打回——按 redo_brief 逐条修正交付物（真的改文件/重写文本），然后带同一 run_id + 完整新 files 再次调用 ai_adjudicate，不要只口头声明已改。',
                 '返回 passed = 已通过——按 findings 处理剩余建议，调用 ai_review_resolve 按 id 声明采纳情况，然后向用户给出最终交付（修正后的交付物或结论），不要只停留在审查流程而不回答用户的原始问题。',

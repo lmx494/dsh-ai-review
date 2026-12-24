@@ -7,7 +7,7 @@
     ".": "./index.js",
     "./client": "./client.js"
   },
-  "description": "DSH 插件：ai_review 工具——把交付物交给异源模型做独立全量审查（模型家族隔离、带行号/diff 送证、受控只读补证、反幻觉原文核验、可选双模型 Panel 与 JSONL 留痕）。",
+  "description": "DSH 插件：ai_review 工具——把交付物交给异源模型做独立全量审查（模型家族隔离、带行号/diff 送证、受控只读补证、反幻觉原文核验与 JSONL 留痕）。",
   "license": "MIT",
   "repository": {
     "type": "git",

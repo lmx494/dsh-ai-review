@@ -5,12 +5,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { parseVerdict, evidenceWindows, buildReviewPrompt, resolveJudgeModel, review, enforceVerdict } from '../lib/review.js'
 import { resolveDiff, resolveFiles, resolvePlan } from '../lib/files.js'
-import { getModelFamily, isSameSource, resolvePanelModels } from '../lib/models.js'
+import { getModelFamily, isSameSource } from '../lib/models.js'
 import { resolveModelId } from '../lib/model-catalog.js'
 import { executeLookupRequests } from '../lib/workspace.js'
 import { buildEvidenceIndex, verifyFindings } from '../lib/verify.js'
 import { readHistoryStats, recordReview } from '../lib/history.js'
-import { applyAdjudication, checkPlanDeclaration, parseAdjudication } from '../lib/plan-review.js'
+import { applyAdjudication, checkCorrectionRecords, checkPlanDeclaration, parseAdjudication } from '../lib/plan-review.js'
 import { renderRecordCard, renderResolution, renderReview, renderAdjudication } from '../lib/render.js'
 import { adjudicate, newRunId, loadRun, buildRedoBrief } from '../lib/judge.js'
 import { deleteReviewRecord, evaluateResolution, listReviewSummaries, recordReviewView, resolveReview } from '../lib/resolve.js'
@@ -154,14 +154,6 @@ t('models: 同家族模型判重与跳过同源 fallback', () => {
   )
   assert.equal(r.model, 'gemini-2.5-pro')
 })
-t('models: resolvePanelModels 异源选型', () => {
-  const panel = resolvePanelModels(
-    { author_model: 'claude-sonnet-4' },
-    { ...CFG, reviewerModel: 'gemini-2.5-pro', reviewerFallbacks: ['gemini-2.5-flash', 'deepseek-r1'], panelSize: 2 },
-  )
-  assert.deepEqual(panel.models, ['gemini-2.5-pro', 'deepseek-r1'])
-})
-
 /* ---------------- resolveFiles / resolvePlan / resolveDiff ---------------- */
 t('resolveFiles: 路径/内联/对象形态', () => {
   const p = path.join(DIR, 'a.txt'); fs.writeFileSync(p, '文件内容')
@@ -329,60 +321,6 @@ await at('review: 受控只读补证闭环 + 补证原文核验通过', async ()
   assert.equal(r.findings[0].verified, true)
 })
 
-await at('review: 双模型 Panel 交叉审查与 consensus 聚合', async () => {
-  const panelCfg = {
-    ...CFG,
-    reviewerModel: 'gemini-2.5-pro',
-    reviewerFallbacks: ['deepseek-r1'],
-    historyFile: path.join(DIR, 'panel-history.jsonl'),
-  }
-  const chat = async (cfg, model) => {
-    if (model === 'gemini-2.5-pro') {
-      return JSON.stringify({
-        verdict: 'request_changes',
-        confidence: 0.8,
-        pass: false,
-        summary: '发现空指针与命名问题',
-        findings: [
-          { severity: 'high', file: 'app.js', line: '2', msg: '未校验 user 为空', evidence: 'return user.name;' },
-          { severity: 'low', file: 'app.js', line: '1', msg: '参数命名简短' },
-        ],
-      })
-    }
-    return JSON.stringify({
-      verdict: 'approve_with_changes',
-      confidence: 0.6,
-      pass: true,
-      summary: 'user 可能为空',
-      findings: [
-        { severity: 'critical', file: 'app.js', line: '2', msg: 'user 空引用崩溃', evidence: 'return user.name;' },
-      ],
-    })
-  }
-
-  const r = await review(panelCfg, {
-    goal: '检查空引用',
-    files: [{ text: 'function getName(user) {\n  return user.name;\n}', label: 'app.js' }],
-    panel: true,
-  }, { chat })
-
-  assert.equal(r.ok, true)
-  assert.equal(r.verdict, 'request_changes')
-  assert.equal(r.pass, false)
-  assert.equal(r.meta.panel.succeeded, 2)
-  assert.equal(r.meta.panel.consensus_findings, 1)
-  assert.equal(r.meta.panel.disagreement, true)
-  assert.equal(r.findings[0].agreement, 'consensus')
-  assert.equal(r.findings[0].severity, 'critical')
-  assert.equal(r.findings[0].confirmed_by.length, 2)
-  assert.equal(r.findings[1].agreement, 'single_model')
-
-  const stats = readHistoryStats(panelCfg.historyFile)
-  assert.equal(stats.total, 1)
-  assert.equal(stats.ok, 1)
-  assert.equal(stats.verdicts.request_changes, 1)
-})
-
 t('history: recordReview 在空路径下安全跳过', () => {
   assert.equal(recordReview('', { ok: true }), false)
 })
@@ -466,9 +404,8 @@ t('verifyFindings: (unspecified) 带 evidence 命中/未命中均不抛错', () 
 
 await at('mergeConfig: 自动按 DEFAULTS 键合并并展开路径与数组字段', async () => {
   const { mergeConfig } = await import('../index.js')
-  const cfg = mergeConfig({ reviewerFallbacks: 'not-array', panelModels: 'bad' })
+  const cfg = mergeConfig({ reviewerFallbacks: 'not-array' })
   assert.deepEqual(cfg.reviewerFallbacks, [])
-  assert.deepEqual(cfg.panelModels, [])
   assert.equal(typeof cfg.reviewTotalTimeoutMs, 'number')
 })
 
@@ -547,6 +484,22 @@ t('parseAdjudication: 合法/非法输入', () => {
   assert.equal(ok.summary, 's')
   assert.equal(parseAdjudication('不是 JSON'), null)
   assert.equal(parseAdjudication('{"verdict":"approve"}'), null)
+})
+
+t('parseAdjudication/applyAdjudication: record_checks 保留并计数（兑现/未兑现/缺位置）', () => {
+  const adj = parseAdjudication(JSON.stringify({
+    adjudications: [], new_findings: [],
+    record_checks: [
+      { item: 1, status: 'fulfilled', note: 'a.js:3 已补判空' },
+      { item: 2, status: 'unfulfilled', note: '找不到所述改动' },
+      { item: 3, status: 'missing_location', note: '没写位置' },
+      { item: 4, status: 'bogus' },
+    ],
+    summary: 's',
+  }))
+  assert.equal(adj.recordChecks.length, 4)
+  const r = applyAdjudication({ firstPass: { pass: null, findings: [] }, planText: '', adjudication: adj })
+  assert.deepEqual(r.stats.record_checks, { fulfilled: 1, unfulfilled: 1, missing_location: 1 })
 })
 
 t('applyAdjudication: plan_ref 必须真实出现在施工说明里，否则撤销无效', () => {
@@ -882,6 +835,28 @@ t('checkPlanDeclaration: 标题提及"取舍"不再误杀/误放（r20261211 会
   assert.equal(checkPlanDeclaration('### 权衡: 放弃同步方案，换取吞吐').ok, true)
 })
 
+t('checkCorrectionRecords: 修正记录必须带可定位位置（只提示、不报错）', () => {
+  // 每条带位置 → 无提示
+  const ok = checkCorrectionRecords('方案：改接口。\n\n修正记录：\n- 漏判空 → a.js:10，已补判空\n- 调用点兼容 → b.js:22-30，补默认参数\n\n取舍：无（内部改动）')
+  assert.equal(ok.items, 2)
+  assert.equal(ok.notes.length, 0)
+  // 缺位置 → 只提示，不抛错
+  const bad = checkCorrectionRecords('修正记录：\n1. 已修复空指针\n2. 已调整日志\n\n取舍：无（测试）')
+  assert.equal(bad.items, 2)
+  assert.equal(bad.notes.length, 2)
+  assert.match(bad.notes[0], /没写可定位位置/)
+  // 没有修正记录段 → 不产生提示
+  assert.equal(checkCorrectionRecords('方案：x。取舍：无（测试）').notes.length, 0)
+  // 标题行冒号后的内容也算条目
+  const inline = checkCorrectionRecords('修正记录：空指针 → a.js:3 已修')
+  assert.equal(inline.items, 1)
+  assert.equal(inline.notes.length, 0)
+  // 缩进续行归入上一条，不误报缺位置
+  const cont = checkCorrectionRecords('修正记录：\n- 空指针 → a.js:3 已修\n  说明：补了判空与测试')
+  assert.equal(cont.items, 1)
+  assert.equal(cont.notes.length, 0)
+})
+
 t('resolveFiles: JSON 字符串自动归一化为数组；坏 JSON/错误类型给出诊断（r20261211 会话回归）', () => {
   // 合法 JSON 数组字符串 → 接受
   const ok = resolveFiles('[{"label":"结果","text":"审查正文"}]')
@@ -922,6 +897,16 @@ await at('review: plan 没写取舍 → 报错并提示怎么写', async () => {
     () => review(CFG, { goal: 'g', files: ['x'], plan: '方案：先写测试。' }, { chat: async () => '{}' }),
     /没有"取舍/,
   )
+})
+
+await at('review: 修正记录缺位置只写入 meta.note，不阻断审查', async () => {
+  const chat = async () => JSON.stringify({ verdict: 'approve', pass: true, findings: [] })
+  const r = await review(CFG, {
+    goal: 'g', files: ['x'],
+    plan: '修正记录：\n1. 已修复空指针\n\n取舍：无（测试）',
+  }, { chat })
+  assert.equal(r.ok, true)
+  assert.match(String(r.meta.note || ''), /修正记录提示/)
 })
 
 await at('review: requireTradeoff=false 时不检查', async () => {
@@ -1247,7 +1232,10 @@ await at('/review 命令: 正常输入 → steer 一条 kind:user 的完整指�
   assert.match(msg.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
   assert.equal(msg.content[0].type, 'text')
   const text = msg.content[0].text
-  assert.ok(text.includes('请立即调用 ai_adjudicate 工具（裁决循环），审查本会话中以下任务的交付物：审查登录模块'), text)
+  assert.ok(text.includes('请先思考如何完成用户任务，写施工说明'), text)
+  assert.ok(text.includes('任务完成后立即调用 ai_adjudicate 工具（裁决循环）'), text)
+  assert.ok(text.includes('files 即本次任务完成的交付物'), text)
+  assert.ok(text.indexOf('写施工说明') < text.indexOf('任务完成后立即调用 ai_adjudicate'), '顺序：先执行再送审')
   assert.ok(text.includes('model 参数填 "deepseek/deepseek-chat"'), text)
   assert.ok(text.includes('ai_review_resolve'), text)
   // 裁决循环三分支必须在 steer 里写清：打回重做 / 通过声明 / 第二次不合格停下交用户

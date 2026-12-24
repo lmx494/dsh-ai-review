@@ -1,0 +1,3789 @@
+{
+  "target": "C:\\Users\\lmxzsa\\lmx-ecosystem\\dsh-ai-review",
+  "kind": "directory",
+  "generatedAt": "2026-12-24T08:37:58.809Z",
+  "outputPath": "C:\\Users\\lmxzsa\\lmx-ecosystem\\dsh-ai-review\\dsh-ai-review.interpret.md",
+  "files": [
+    {
+      "file": "index.js",
+      "size": 37830,
+      "chars": 29008,
+      "truncated": false,
+      "totalLines": 622,
+      "visibleLines": 622,
+      "kind": "code",
+      "score": 170,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "name",
+          "line": 37
+        },
+        {
+          "symbol": "version",
+          "line": 38
+        },
+        {
+          "symbol": "inject",
+          "line": 39
+        },
+        {
+          "symbol": "NEW_DIR",
+          "line": 41
+        },
+        {
+          "symbol": "readGatewayPort",
+          "line": 43
+        },
+        {
+          "symbol": "p",
+          "line": 44
+        },
+        {
+          "symbol": "DEFAULTS",
+          "line": 48
+        },
+        {
+          "symbol": "expandHome",
+          "line": 81
+        },
+        {
+          "symbol": "s",
+          "line": 82
+        },
+        {
+          "symbol": "loadLocalSettings",
+          "line": 88
+        },
+        {
+          "symbol": "p",
+          "line": 90
+        },
+        {
+          "symbol": "mergeConfig",
+          "line": 100
+        },
+        {
+          "symbol": "cfg",
+          "line": 101
+        },
+        {
+          "symbol": "local",
+          "line": 102
+        },
+        {
+          "symbol": "TOOL_DESCRIPTION",
+          "line": 117
+        },
+        {
+          "symbol": "renderBoth",
+          "line": 136
+        },
+        {
+          "symbol": "TOOL",
+          "line": 141
+        },
+        {
+          "symbol": "authorModel",
+          "line": 171
+        },
+        {
+          "symbol": "cwd",
+          "line": 172
+        },
+        {
+          "symbol": "RESOLVE_DESCRIPTION",
+          "line": 181
+        },
+        {
+          "symbol": "RESOLVE_TOOL",
+          "line": 188
+        },
+        {
+          "symbol": "authorModel",
+          "line": 218
+        },
+        {
+          "symbol": "ADJUDICATE_DESCRIPTION",
+          "line": 226
+        },
+        {
+          "symbol": "ADJUDICATE_TOOL",
+          "line": 237
+        },
+        {
+          "symbol": "authorModel",
+          "line": 268
+        },
+        {
+          "symbol": "cwd",
+          "line": 269
+        },
+        {
+          "symbol": "json",
+          "line": 285
+        },
+        {
+          "symbol": "readBody",
+          "line": 293
+        },
+        {
+          "symbol": "data",
+          "line": 295
+        },
+        {
+          "symbol": "GATE",
+          "line": 306
+        },
+        {
+          "symbol": "handleApi",
+          "line": 308
+        },
+        {
+          "symbol": "denied",
+          "line": 315
+        },
+        {
+          "symbol": "id",
+          "line": 321
+        },
+        {
+          "symbol": "r",
+          "line": 322
+        },
+        {
+          "symbol": "body",
+          "line": 332
+        },
+        {
+          "symbol": "r",
+          "line": 335
+        },
+        {
+          "symbol": "CURRENT",
+          "line": 344
+        },
+        {
+          "symbol": "RECORD_DESCRIPTION",
+          "line": 348
+        },
+        {
+          "symbol": "RECORD_TOOL",
+          "line": 356
+        },
+        {
+          "symbol": "review",
+          "line": 378
+        },
+        {
+          "symbol": "chat",
+          "line": 378
+        },
+        {
+          "symbol": "Fail",
+          "line": 378
+        },
+        {
+          "symbol": "readHistoryStats",
+          "line": 378
+        },
+        {
+          "symbol": "recordReview",
+          "line": 378
+        },
+        {
+          "symbol": "resolveReview",
+          "line": 378
+        },
+        {
+          "symbol": "recordReviewView",
+          "line": 378
+        },
+        {
+          "symbol": "renderReview",
+          "line": 378
+        },
+        {
+          "symbol": "renderResolution",
+          "line": 378
+        },
+        {
+          "symbol": "renderRecordCard",
+          "line": 378
+        },
+        {
+          "symbol": "apply",
+          "line": 380
+        },
+        {
+          "symbol": "cfg",
+          "line": 381
+        },
+        {
+          "symbol": "dispose",
+          "line": 388
+        },
+        {
+          "symbol": "dispose",
+          "line": 393
+        },
+        {
+          "symbol": "dispose",
+          "line": 398
+        },
+        {
+          "symbol": "dispose",
+          "line": 403
+        },
+        {
+          "symbol": "handler",
+          "line": 413
+        },
+        {
+          "symbol": "u",
+          "line": 414
+        },
+        {
+          "symbol": "p",
+          "line": 416
+        },
+        {
+          "symbol": "disposeRoute",
+          "line": 420
+        },
+        {
+          "symbol": "req",
+          "line": 451
+        },
+        {
+          "symbol": "opts",
+          "line": 452
+        },
+        {
+          "symbol": "requestedModel",
+          "line": 455
+        },
+        {
+          "symbol": "reviewCfg",
+          "line": 456
+        },
+        {
+          "symbol": "msg",
+          "line": 478
+        },
+        {
+          "symbol": "dispose",
+          "line": 508
+        },
+        {
+          "symbol": "parsed",
+          "line": 513
+        },
+        {
+          "symbol": "isBareModel",
+          "line": 520
+        },
+        {
+          "symbol": "modelLine",
+          "line": 521
+        },
+        {
+          "symbol": "createUserMessage",
+          "line": 526
+        },
+        {
+          "symbol": "loadCreateUserMessage",
+          "line": 555
+        },
+        {
+          "symbol": "mod",
+          "line": 558
+        },
+        {
+          "symbol": "parseReviewInput",
+          "line": 576
+        },
+        {
+          "symbol": "trimmed",
+          "line": 577
+        },
+        {
+          "symbol": "q",
+          "line": 581
+        },
+        {
+          "symbol": "model",
+          "line": 583
+        },
+        {
+          "symbol": "task",
+          "line": 584
+        },
+        {
+          "symbol": "sp",
+          "line": 590
+        },
+        {
+          "symbol": "firstTok",
+          "line": 591
+        },
+        {
+          "symbol": "rest",
+          "line": 593
+        },
+        {
+          "symbol": "hit",
+          "line": 599
+        },
+        {
+          "symbol": "glued",
+          "line": 608
+        },
+        {
+          "symbol": "rest",
+          "line": 618
+        }
+      ]
+    },
+    {
+      "file": "client.js",
+      "size": 13944,
+      "chars": 13130,
+      "truncated": false,
+      "totalLines": 292,
+      "visibleLines": 292,
+      "kind": "code",
+      "score": 170,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "module",
+          "line": 11
+        },
+        {
+          "symbol": "React",
+          "line": 12
+        },
+        {
+          "symbol": "h",
+          "line": 13
+        },
+        {
+          "symbol": "API",
+          "line": 19
+        },
+        {
+          "symbol": "inject",
+          "line": 20
+        },
+        {
+          "symbol": "VERDICT_LABEL",
+          "line": 22
+        },
+        {
+          "symbol": "CSS",
+          "line": 30
+        },
+        {
+          "symbol": "injectCss",
+          "line": 69
+        },
+        {
+          "symbol": "s",
+          "line": 72
+        },
+        {
+          "symbol": "api",
+          "line": 81
+        },
+        {
+          "symbol": "res",
+          "line": 82
+        },
+        {
+          "symbol": "body",
+          "line": 83
+        },
+        {
+          "symbol": "apiPost",
+          "line": 88
+        },
+        {
+          "symbol": "res",
+          "line": 89
+        },
+        {
+          "symbol": "body",
+          "line": 94
+        },
+        {
+          "symbol": "renderBold",
+          "line": 103
+        },
+        {
+          "symbol": "parts",
+          "line": 104
+        },
+        {
+          "symbol": "renderCardText",
+          "line": 111
+        },
+        {
+          "symbol": "Panel",
+          "line": 119
+        },
+        {
+          "symbol": "state",
+          "line": 120
+        },
+        {
+          "symbol": "setState",
+          "line": 121
+        },
+        {
+          "symbol": "s",
+          "line": 122
+        },
+        {
+          "symbol": "patch",
+          "line": 124
+        },
+        {
+          "symbol": "loadList",
+          "line": 130
+        },
+        {
+          "symbol": "body",
+          "line": 133
+        },
+        {
+          "symbol": "openDetail",
+          "line": 140
+        },
+        {
+          "symbol": "body",
+          "line": 143
+        },
+        {
+          "symbol": "pendingState",
+          "line": 152
+        },
+        {
+          "symbol": "pendingDel",
+          "line": 153
+        },
+        {
+          "symbol": "setPendingDel",
+          "line": 154
+        },
+        {
+          "symbol": "onDelete",
+          "line": 156
+        },
+        {
+          "symbol": "doDelete",
+          "line": 165
+        },
+        {
+          "symbol": "adopted",
+          "line": 188
+        },
+        {
+          "symbol": "badges",
+          "line": 189
+        },
+        {
+          "symbol": "title",
+          "line": 220
+        },
+        {
+          "symbol": "actions",
+          "line": 223
+        },
+        {
+          "symbol": "overlay",
+          "line": 238
+        },
+        {
+          "symbol": "Trigger",
+          "line": 253
+        },
+        {
+          "symbol": "open",
+          "line": 254
+        },
+        {
+          "symbol": "isOpen",
+          "line": 255
+        },
+        {
+          "symbol": "setOpen",
+          "line": 256
+        },
+        {
+          "symbol": "applied",
+          "line": 268
+        },
+        {
+          "symbol": "apply",
+          "line": 270
+        }
+      ]
+    },
+    {
+      "file": "lib/review.js",
+      "size": 31561,
+      "chars": 26908,
+      "truncated": false,
+      "totalLines": 682,
+      "visibleLines": 682,
+      "kind": "code",
+      "score": 96,
+      "inDegree": 4,
+      "symbols": [
+        {
+          "symbol": "resolveJudgeModel",
+          "line": 22
+        },
+        {
+          "symbol": "SEVERITY_ORDER",
+          "line": 23
+        },
+        {
+          "symbol": "VERDICTS",
+          "line": 25
+        },
+        {
+          "symbol": "parseVerdict",
+          "line": 30
+        },
+        {
+          "symbol": "j",
+          "line": 31
+        },
+        {
+          "symbol": "rawVerdict",
+          "line": 34
+        },
+        {
+          "symbol": "verdict",
+          "line": 35
+        },
+        {
+          "symbol": "pass",
+          "line": 38
+        },
+        {
+          "symbol": "raw",
+          "line": 39
+        },
+        {
+          "symbol": "conf",
+          "line": 40
+        },
+        {
+          "symbol": "confidence",
+          "line": 41
+        },
+        {
+          "symbol": "findings",
+          "line": 43
+        },
+        {
+          "symbol": "rejected",
+          "line": 44
+        },
+        {
+          "symbol": "msg",
+          "line": 48
+        },
+        {
+          "symbol": "verdictDerived",
+          "line": 63
+        },
+        {
+          "symbol": "enforceVerdict",
+          "line": 88
+        },
+        {
+          "symbol": "hasSerious",
+          "line": 89
+        },
+        {
+          "symbol": "parseLookupAction",
+          "line": 97
+        },
+        {
+          "symbol": "j",
+          "line": 98
+        },
+        {
+          "symbol": "snapSplitToNewline",
+          "line": 106
+        },
+        {
+          "symbol": "searchFrom",
+          "line": 107
+        },
+        {
+          "symbol": "searchTo",
+          "line": 108
+        },
+        {
+          "symbol": "best",
+          "line": 109
+        },
+        {
+          "symbol": "bestDist",
+          "line": 110
+        },
+        {
+          "symbol": "dist",
+          "line": 113
+        },
+        {
+          "symbol": "evidenceWindows",
+          "line": 121
+        },
+        {
+          "symbol": "s",
+          "line": 122
+        },
+        {
+          "symbol": "n",
+          "line": 126
+        },
+        {
+          "symbol": "out",
+          "line": 127
+        },
+        {
+          "symbol": "pos",
+          "line": 128
+        },
+        {
+          "symbol": "idealEnd",
+          "line": 131
+        },
+        {
+          "symbol": "maxEnd",
+          "line": 132
+        },
+        {
+          "symbol": "end",
+          "line": 133
+        },
+        {
+          "symbol": "span",
+          "line": 140
+        },
+        {
+          "symbol": "out",
+          "line": 141
+        },
+        {
+          "symbol": "start",
+          "line": 143
+        },
+        {
+          "symbol": "nl",
+          "line": 145
+        },
+        {
+          "symbol": "excerptPrompt",
+          "line": 153
+        },
+        {
+          "symbol": "fileEvidence",
+          "line": 167
+        },
+        {
+          "symbol": "raw",
+          "line": 168
+        },
+        {
+          "symbol": "numbered",
+          "line": 169
+        },
+        {
+          "symbol": "head",
+          "line": 170
+        },
+        {
+          "symbol": "remaining",
+          "line": 175
+        },
+        {
+          "symbol": "rawLines",
+          "line": 177
+        },
+        {
+          "symbol": "headLines",
+          "line": 178
+        },
+        {
+          "symbol": "tailStart",
+          "line": 179
+        },
+        {
+          "symbol": "tailLines",
+          "line": 180
+        },
+        {
+          "symbol": "slice",
+          "line": 181
+        },
+        {
+          "symbol": "maxN",
+          "line": 185
+        },
+        {
+          "symbol": "needed",
+          "line": 186
+        },
+        {
+          "symbol": "windows",
+          "line": 187
+        },
+        {
+          "symbol": "left",
+          "line": 188
+        },
+        {
+          "symbol": "results",
+          "line": 193
+        },
+        {
+          "symbol": "failed",
+          "line": 205
+        },
+        {
+          "symbol": "partial",
+          "line": 206
+        },
+        {
+          "symbol": "blob",
+          "line": 207
+        },
+        {
+          "symbol": "capped",
+          "line": 208
+        },
+        {
+          "symbol": "collectEvidenceBlocks",
+          "line": 218
+        },
+        {
+          "symbol": "budget",
+          "line": 219
+        },
+        {
+          "symbol": "blocks",
+          "line": 220
+        },
+        {
+          "symbol": "excerpted",
+          "line": 221
+        },
+        {
+          "symbol": "evidenceChars",
+          "line": 222
+        },
+        {
+          "symbol": "worstBlock",
+          "line": 224
+        },
+        {
+          "symbol": "remainingCap",
+          "line": 231
+        },
+        {
+          "symbol": "r",
+          "line": 237
+        },
+        {
+          "symbol": "diffBlock",
+          "line": 247
+        },
+        {
+          "symbol": "cap",
+          "line": 249
+        },
+        {
+          "symbol": "RULE_PLAN",
+          "line": 270
+        },
+        {
+          "symbol": "RULE_BLIND",
+          "line": 271
+        },
+        {
+          "symbol": "FINAL_FORMAT_RULE",
+          "line": 273
+        },
+        {
+          "symbol": "buildSystemPrompt",
+          "line": 278
+        },
+        {
+          "symbol": "base",
+          "line": 279
+        },
+        {
+          "symbol": "buildReviewPrompt",
+          "line": 308
+        },
+        {
+          "symbol": "sections",
+          "line": 312
+        },
+        {
+          "symbol": "chatWithFailover",
+          "line": 333
+        },
+        {
+          "symbol": "left",
+          "line": 336
+        },
+        {
+          "symbol": "runAdjudicationPass",
+          "line": 353
+        },
+        {
+          "symbol": "findingsForPrompt",
+          "line": 357
+        },
+        {
+          "symbol": "msgs",
+          "line": 358
+        },
+        {
+          "symbol": "text",
+          "line": 368
+        },
+        {
+          "symbol": "adj",
+          "line": 369
+        },
+        {
+          "symbol": "applied",
+          "line": 372
+        },
+        {
+          "symbol": "nv",
+          "line": 374
+        },
+        {
+          "symbol": "merged",
+          "line": 375
+        },
+        {
+          "symbol": "runSingleJudge",
+          "line": 389
+        },
+        {
+          "symbol": "msgs",
+          "line": 395
+        },
+        {
+          "symbol": "lookupFiles",
+          "line": 396
+        },
+        {
+          "symbol": "state",
+          "line": 397
+        },
+        {
+          "symbol": "lookupCalls",
+          "line": 398
+        },
+        {
+          "symbol": "lookupRounds",
+          "line": 399
+        },
+        {
+          "symbol": "maxLoops",
+          "line": 402
+        },
+        {
+          "symbol": "text",
+          "line": 404
+        },
+        {
+          "symbol": "judgeModel",
+          "line": 405
+        },
+        {
+          "symbol": "reqs",
+          "line": 406
+        },
+        {
+          "symbol": "res",
+          "line": 409
+        },
+        {
+          "symbol": "isFinal",
+          "line": 412
+        },
+        {
+          "symbol": "v",
+          "line": 427
+        },
+        {
+          "symbol": "evIndex",
+          "line": 437
+        },
+        {
+          "symbol": "verified",
+          "line": 438
+        },
+        {
+          "symbol": "outcome",
+          "line": 439
+        },
+        {
+          "symbol": "planAdj",
+          "line": 447
+        },
+        {
+          "symbol": "a",
+          "line": 457
+        },
+        {
+          "symbol": "enforced",
+          "line": 470
+        },
+        {
+          "symbol": "notes",
+          "line": 473
+        },
+        {
+          "symbol": "review",
+          "line": 544
+        },
+        {
+          "symbol": "_chat",
+          "line": 545
+        },
+        {
+          "symbol": "started",
+          "line": 546
+        },
+        {
+          "symbol": "signal",
+          "line": 547
+        },
+        {
+          "symbol": "deadlineAt",
+          "line": 548
+        },
+        {
+          "symbol": "timeLeft",
+          "line": 549
+        },
+        {
+          "symbol": "files",
+          "line": 551
+        },
+        {
+          "symbol": "plan",
+          "line": 552
+        },
+        {
+          "symbol": "goal",
+          "line": 553
+        },
+        {
+          "symbol": "focus",
+          "line": 555
+        },
+        {
+          "symbol": "mustHave",
+          "line": 556
+        },
+        {
+          "symbol": "chk",
+          "line": 564
+        },
+        {
+          "symbol": "correctionNotes",
+          "line": 570
+        },
+        {
+          "symbol": "planTwoPass",
+          "line": 572
+        },
+        {
+          "symbol": "rootDir",
+          "line": 576
+        },
+        {
+          "symbol": "diffObj",
+          "line": 577
+        },
+        {
+          "symbol": "effectiveArgs",
+          "line": 579
+        },
+        {
+          "symbol": "resolveModelFn",
+          "line": 584
+        },
+        {
+          "symbol": "explicitRaw",
+          "line": 585
+        },
+        {
+          "symbol": "resolvedExplicit",
+          "line": 586
+        },
+        {
+          "symbol": "explicitAlternatives",
+          "line": 588
+        },
+        {
+          "symbol": "modelNotes",
+          "line": 589
+        },
+        {
+          "symbol": "r",
+          "line": 591
+        },
+        {
+          "symbol": "planArgs",
+          "line": 602
+        },
+        {
+          "symbol": "judgePlan",
+          "line": 603
+        },
+        {
+          "symbol": "judgeModel",
+          "line": 604
+        },
+        {
+          "symbol": "r",
+          "line": 606
+        },
+        {
+          "symbol": "judgeNote",
+          "line": 612
+        },
+        {
+          "symbol": "maxLookupRounds",
+          "line": 625
+        },
+        {
+          "symbol": "lookupEnabled",
+          "line": 626
+        },
+        {
+          "symbol": "baseMessages",
+          "line": 627
+        },
+        {
+          "symbol": "author",
+          "line": 641
+        },
+        {
+          "symbol": "fallbackPool",
+          "line": 642
+        },
+        {
+          "symbol": "chainFor",
+          "line": 646
+        },
+        {
+          "symbol": "base",
+          "line": 647
+        },
+        {
+          "symbol": "isExplicitJudge",
+          "line": 654
+        },
+        {
+          "symbol": "judgeCtx",
+          "line": 656
+        },
+        {
+          "symbol": "finalResult",
+          "line": 663
+        },
+        {
+          "symbol": "reviewId",
+          "line": 674
+        }
+      ]
+    },
+    {
+      "file": "lib/resolve.js",
+      "size": 12505,
+      "chars": 11025,
+      "truncated": false,
+      "totalLines": 324,
+      "visibleLines": 324,
+      "kind": "code",
+      "score": 96,
+      "inDegree": 3,
+      "symbols": [
+        {
+          "symbol": "ACTIONS",
+          "line": 19
+        },
+        {
+          "symbol": "NEEDS_REASON",
+          "line": 20
+        },
+        {
+          "symbol": "SERIOUS",
+          "line": 21
+        },
+        {
+          "symbol": "MIN_REASON_CHARS",
+          "line": 22
+        },
+        {
+          "symbol": "newReviewId",
+          "line": 25
+        },
+        {
+          "symbol": "d",
+          "line": 26
+        },
+        {
+          "symbol": "assignFindingIds",
+          "line": 31
+        },
+        {
+          "symbol": "findings",
+          "line": 33
+        },
+        {
+          "symbol": "withdrawn",
+          "line": 34
+        },
+        {
+          "symbol": "slimFinding",
+          "line": 43
+        },
+        {
+          "symbol": "saveReviewRecord",
+          "line": 61
+        },
+        {
+          "symbol": "rec",
+          "line": 65
+        },
+        {
+          "symbol": "safeId",
+          "line": 87
+        },
+        {
+          "symbol": "s",
+          "line": 88
+        },
+        {
+          "symbol": "loadReviewRecord",
+          "line": 92
+        },
+        {
+          "symbol": "id",
+          "line": 93
+        },
+        {
+          "symbol": "evaluateResolution",
+          "line": 106
+        },
+        {
+          "symbol": "byId",
+          "line": 107
+        },
+        {
+          "symbol": "withdrawnById",
+          "line": 110
+        },
+        {
+          "symbol": "declared",
+          "line": 113
+        },
+        {
+          "symbol": "unknown",
+          "line": 114
+        },
+        {
+          "symbol": "invalid",
+          "line": 115
+        },
+        {
+          "symbol": "id",
+          "line": 117
+        },
+        {
+          "symbol": "action",
+          "line": 120
+        },
+        {
+          "symbol": "stats",
+          "line": 129
+        },
+        {
+          "symbol": "needsHuman",
+          "line": 130
+        },
+        {
+          "symbol": "out",
+          "line": 131
+        },
+        {
+          "symbol": "visit",
+          "line": 133
+        },
+        {
+          "symbol": "d",
+          "line": 134
+        },
+        {
+          "symbol": "flags",
+          "line": 143
+        },
+        {
+          "symbol": "reasonMissing",
+          "line": 144
+        },
+        {
+          "symbol": "seriousUnfixed",
+          "line": 146
+        },
+        {
+          "symbol": "appendResolution",
+          "line": 167
+        },
+        {
+          "symbol": "resolveReview",
+          "line": 182
+        },
+        {
+          "symbol": "reviewId",
+          "line": 183
+        },
+        {
+          "symbol": "record",
+          "line": 185
+        },
+        {
+          "symbol": "ev",
+          "line": 188
+        },
+        {
+          "symbol": "row",
+          "line": 189
+        },
+        {
+          "symbol": "saved",
+          "line": 211
+        },
+        {
+          "symbol": "latestReviewId",
+          "line": 218
+        },
+        {
+          "symbol": "newest",
+          "line": 220
+        },
+        {
+          "symbol": "newestTime",
+          "line": 221
+        },
+        {
+          "symbol": "id",
+          "line": 225
+        },
+        {
+          "symbol": "loadResolution",
+          "line": 238
+        },
+        {
+          "symbol": "lines",
+          "line": 240
+        },
+        {
+          "symbol": "row",
+          "line": 243
+        },
+        {
+          "symbol": "recordReviewView",
+          "line": 252
+        },
+        {
+          "symbol": "id",
+          "line": 253
+        },
+        {
+          "symbol": "record",
+          "line": 255
+        },
+        {
+          "symbol": "loadResolutionIndex",
+          "line": 263
+        },
+        {
+          "symbol": "index",
+          "line": 264
+        },
+        {
+          "symbol": "lines",
+          "line": 266
+        },
+        {
+          "symbol": "row",
+          "line": 269
+        },
+        {
+          "symbol": "listReviewSummaries",
+          "line": 278
+        },
+        {
+          "symbol": "files",
+          "line": 279
+        },
+        {
+          "symbol": "resolutions",
+          "line": 281
+        },
+        {
+          "symbol": "rows",
+          "line": 282
+        },
+        {
+          "symbol": "rec",
+          "line": 285
+        },
+        {
+          "symbol": "res",
+          "line": 286
+        },
+        {
+          "symbol": "deleteReviewRecord",
+          "line": 306
+        },
+        {
+          "symbol": "id",
+          "line": 307
+        },
+        {
+          "symbol": "lines",
+          "line": 316
+        },
+        {
+          "symbol": "kept",
+          "line": 317
+        }
+      ]
+    },
+    {
+      "file": "lib/model-catalog.js",
+      "size": 8607,
+      "chars": 6623,
+      "truncated": false,
+      "totalLines": 174,
+      "visibleLines": 174,
+      "kind": "code",
+      "score": 96,
+      "inDegree": 3,
+      "symbols": [
+        {
+          "symbol": "SUCCESS_TTL_MS",
+          "line": 14
+        },
+        {
+          "symbol": "FAILURE_TTL_MS",
+          "line": 15
+        },
+        {
+          "symbol": "cache",
+          "line": 17
+        },
+        {
+          "symbol": "getCatalogIds",
+          "line": 20
+        },
+        {
+          "symbol": "baseUrl",
+          "line": 22
+        },
+        {
+          "symbol": "now",
+          "line": 24
+        },
+        {
+          "symbol": "hit",
+          "line": 25
+        },
+        {
+          "symbol": "apiKey",
+          "line": 28
+        },
+        {
+          "symbol": "res",
+          "line": 29
+        },
+        {
+          "symbol": "ids",
+          "line": 33
+        },
+        {
+          "symbol": "_clearCatalogCache",
+          "line": 45
+        },
+        {
+          "symbol": "normKey",
+          "line": 50
+        },
+        {
+          "symbol": "leafOf",
+          "line": 52
+        },
+        {
+          "symbol": "modelKey",
+          "line": 54
+        },
+        {
+          "symbol": "notFound",
+          "line": 56
+        },
+        {
+          "symbol": "err",
+          "line": 57
+        },
+        {
+          "symbol": "resolveModelId",
+          "line": 69
+        },
+        {
+          "symbol": "req",
+          "line": 70
+        },
+        {
+          "symbol": "catalog",
+          "line": 71
+        },
+        {
+          "symbol": "reqLower",
+          "line": 74
+        },
+        {
+          "symbol": "reqKey",
+          "line": 75
+        },
+        {
+          "symbol": "slash",
+          "line": 76
+        },
+        {
+          "symbol": "exact",
+          "line": 79
+        },
+        {
+          "symbol": "matches",
+          "line": 83
+        },
+        {
+          "symbol": "provider",
+          "line": 87
+        },
+        {
+          "symbol": "provOf",
+          "line": 88
+        },
+        {
+          "symbol": "exists",
+          "line": 89
+        },
+        {
+          "symbol": "same",
+          "line": 99
+        },
+        {
+          "symbol": "sub",
+          "line": 126
+        },
+        {
+          "symbol": "suggestions",
+          "line": 130
+        },
+        {
+          "symbol": "resolveModel",
+          "line": 140
+        },
+        {
+          "symbol": "splitModelPrefix",
+          "line": 150
+        },
+        {
+          "symbol": "catalog",
+          "line": 151
+        },
+        {
+          "symbol": "str",
+          "line": 152
+        },
+        {
+          "symbol": "m",
+          "line": 155
+        },
+        {
+          "symbol": "tokens",
+          "line": 157
+        },
+        {
+          "symbol": "hit",
+          "line": 158
+        },
+        {
+          "symbol": "key",
+          "line": 159
+        },
+        {
+          "symbol": "rest",
+          "line": 166
+        }
+      ]
+    },
+    {
+      "file": "lib/files.js",
+      "size": 7760,
+      "chars": 6496,
+      "truncated": false,
+      "totalLines": 173,
+      "visibleLines": 173,
+      "kind": "code",
+      "score": 96,
+      "inDegree": 3,
+      "symbols": [
+        {
+          "symbol": "MAX_FILE_READ",
+          "line": 14
+        },
+        {
+          "symbol": "PATHISH_RES",
+          "line": 16
+        },
+        {
+          "symbol": "looksLikePath",
+          "line": 22
+        },
+        {
+          "symbol": "readFileBounded",
+          "line": 27
+        },
+        {
+          "symbol": "st",
+          "line": 28
+        },
+        {
+          "symbol": "fd",
+          "line": 30
+        },
+        {
+          "symbol": "len",
+          "line": 32
+        },
+        {
+          "symbol": "buf",
+          "line": 33
+        },
+        {
+          "symbol": "read",
+          "line": 34
+        },
+        {
+          "symbol": "n",
+          "line": 36
+        },
+        {
+          "symbol": "text",
+          "line": 40
+        },
+        {
+          "symbol": "tryReadPath",
+          "line": 49
+        },
+        {
+          "symbol": "abs",
+          "line": 51
+        },
+        {
+          "symbol": "resolveTextOrFile",
+          "line": 60
+        },
+        {
+          "symbol": "f",
+          "line": 61
+        },
+        {
+          "symbol": "asFile",
+          "line": 70
+        },
+        {
+          "symbol": "p",
+          "line": 71
+        },
+        {
+          "symbol": "f",
+          "line": 73
+        },
+        {
+          "symbol": "numberLines",
+          "line": 79
+        },
+        {
+          "symbol": "lines",
+          "line": 80
+        },
+        {
+          "symbol": "width",
+          "line": 81
+        },
+        {
+          "symbol": "resolveFiles",
+          "line": 86
+        },
+        {
+          "symbol": "got",
+          "line": 94
+        },
+        {
+          "symbol": "f",
+          "line": 99
+        },
+        {
+          "symbol": "label",
+          "line": 108
+        },
+        {
+          "symbol": "f",
+          "line": 109
+        },
+        {
+          "symbol": "text",
+          "line": 111
+        },
+        {
+          "symbol": "resolvePlan",
+          "line": 122
+        },
+        {
+          "symbol": "f",
+          "line": 126
+        },
+        {
+          "symbol": "label",
+          "line": 130
+        },
+        {
+          "symbol": "raw",
+          "line": 131
+        },
+        {
+          "symbol": "GIT_DIFF_MODES",
+          "line": 135
+        },
+        {
+          "symbol": "resolveDiff",
+          "line": 142
+        },
+        {
+          "symbol": "trimmed",
+          "line": 145
+        },
+        {
+          "symbol": "cwd",
+          "line": 149
+        },
+        {
+          "symbol": "out",
+          "line": 151
+        },
+        {
+          "symbol": "f",
+          "line": 166
+        }
+      ]
+    },
+    {
+      "file": "lib/llm.js",
+      "size": 3457,
+      "chars": 3239,
+      "truncated": false,
+      "totalLines": 78,
+      "visibleLines": 78,
+      "kind": "code",
+      "score": 96,
+      "inDegree": 5,
+      "symbols": [
+        {
+          "symbol": "Fail",
+          "line": 9
+        },
+        {
+          "symbol": "readApiKey",
+          "line": 13
+        },
+        {
+          "symbol": "env",
+          "line": 14
+        },
+        {
+          "symbol": "sendCompletion",
+          "line": 19
+        },
+        {
+          "symbol": "res",
+          "line": 20
+        },
+        {
+          "symbol": "text",
+          "line": 26
+        },
+        {
+          "symbol": "json",
+          "line": 27
+        },
+        {
+          "symbol": "chat",
+          "line": 40
+        },
+        {
+          "symbol": "apiKey",
+          "line": 41
+        },
+        {
+          "symbol": "ctrl",
+          "line": 42
+        },
+        {
+          "symbol": "timer",
+          "line": 43
+        },
+        {
+          "symbol": "relay",
+          "line": 44
+        },
+        {
+          "symbol": "url",
+          "line": 46
+        },
+        {
+          "symbol": "body",
+          "line": 49
+        },
+        {
+          "symbol": "msg",
+          "line": 60
+        },
+        {
+          "symbol": "reason",
+          "line": 61
+        },
+        {
+          "symbol": "err",
+          "line": 62
+        },
+        {
+          "symbol": "content",
+          "line": 66
+        }
+      ]
+    },
+    {
+      "file": "lib/history.js",
+      "size": 2822,
+      "chars": 2550,
+      "truncated": false,
+      "totalLines": 73,
+      "visibleLines": 73,
+      "kind": "code",
+      "score": 96,
+      "inDegree": 3,
+      "symbols": [
+        {
+          "symbol": "emptyStats",
+          "line": 11
+        },
+        {
+          "symbol": "recordReview",
+          "line": 20
+        },
+        {
+          "symbol": "sevCounts",
+          "line": 24
+        },
+        {
+          "symbol": "row",
+          "line": 28
+        },
+        {
+          "symbol": "readHistoryStats",
+          "line": 57
+        },
+        {
+          "symbol": "stats",
+          "line": 58
+        },
+        {
+          "symbol": "lines",
+          "line": 60
+        },
+        {
+          "symbol": "r",
+          "line": 63
+        }
+      ]
+    },
+    {
+      "file": "lib/json-util.js",
+      "size": 2408,
+      "chars": 2040,
+      "truncated": false,
+      "totalLines": 58,
+      "visibleLines": 58,
+      "kind": "code",
+      "score": 96,
+      "inDegree": 5,
+      "symbols": [
+        {
+          "symbol": "SEVERITY_ORDER",
+          "line": 7
+        },
+        {
+          "symbol": "SEVERITY_ALIAS",
+          "line": 9
+        },
+        {
+          "symbol": "normalizeSeverity",
+          "line": 12
+        },
+        {
+          "symbol": "s",
+          "line": 13
+        },
+        {
+          "symbol": "tryJson",
+          "line": 17
+        },
+        {
+          "symbol": "a",
+          "line": 19
+        },
+        {
+          "symbol": "extractJson",
+          "line": 25
+        },
+        {
+          "symbol": "s",
+          "line": 26
+        },
+        {
+          "symbol": "last",
+          "line": 27
+        },
+        {
+          "symbol": "toLosslessJson",
+          "line": 40
+        },
+        {
+          "symbol": "t",
+          "line": 42
+        },
+        {
+          "symbol": "out",
+          "line": 51
+        }
+      ]
+    },
+    {
+      "file": "lib/judge.js",
+      "size": 21246,
+      "chars": 16696,
+      "truncated": false,
+      "totalLines": 484,
+      "visibleLines": 484,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "RUN_ID_RE",
+          "line": 26
+        },
+        {
+          "symbol": "adjudicationsDir",
+          "line": 28
+        },
+        {
+          "symbol": "runFile",
+          "line": 32
+        },
+        {
+          "symbol": "dir",
+          "line": 33
+        },
+        {
+          "symbol": "newRunId",
+          "line": 40
+        },
+        {
+          "symbol": "d",
+          "line": 41
+        },
+        {
+          "symbol": "saveRun",
+          "line": 45
+        },
+        {
+          "symbol": "f",
+          "line": 46
+        },
+        {
+          "symbol": "tmp",
+          "line": 52
+        },
+        {
+          "symbol": "runLocks",
+          "line": 64
+        },
+        {
+          "symbol": "withRunLock",
+          "line": 65
+        },
+        {
+          "symbol": "prev",
+          "line": 66
+        },
+        {
+          "symbol": "next",
+          "line": 67
+        },
+        {
+          "symbol": "cleanup",
+          "line": 69
+        },
+        {
+          "symbol": "loadRun",
+          "line": 75
+        },
+        {
+          "symbol": "id",
+          "line": 76
+        },
+        {
+          "symbol": "f",
+          "line": 77
+        },
+        {
+          "symbol": "run",
+          "line": 80
+        },
+        {
+          "symbol": "buildRedoBrief",
+          "line": 93
+        },
+        {
+          "symbol": "list",
+          "line": 94
+        },
+        {
+          "symbol": "MAX",
+          "line": 97
+        },
+        {
+          "symbol": "MAX_CHARS",
+          "line": 98
+        },
+        {
+          "symbol": "head",
+          "line": 99
+        },
+        {
+          "symbol": "prefix",
+          "line": 100
+        },
+        {
+          "symbol": "lines",
+          "line": 101
+        },
+        {
+          "symbol": "used",
+          "line": 102
+        },
+        {
+          "symbol": "where",
+          "line": 104
+        },
+        {
+          "symbol": "hint",
+          "line": 105
+        },
+        {
+          "symbol": "line",
+          "line": 107
+        },
+        {
+          "symbol": "shown",
+          "line": 113
+        },
+        {
+          "symbol": "rest",
+          "line": 114
+        },
+        {
+          "symbol": "escalationOptions",
+          "line": 124
+        },
+        {
+          "symbol": "_adjudicate",
+          "line": 139
+        },
+        {
+          "symbol": "_chat",
+          "line": 140
+        },
+        {
+          "symbol": "signal",
+          "line": 141
+        },
+        {
+          "symbol": "run",
+          "line": 144
+        },
+        {
+          "symbol": "isNewRun",
+          "line": 145
+        },
+        {
+          "symbol": "runIdArg",
+          "line": 146
+        },
+        {
+          "symbol": "goal",
+          "line": 153
+        },
+        {
+          "symbol": "maxAttempts",
+          "line": 155
+        },
+        {
+          "symbol": "candidate",
+          "line": 157
+        },
+        {
+          "symbol": "finish",
+          "line": 178
+        },
+        {
+          "symbol": "hasFiles",
+          "line": 198
+        },
+        {
+          "symbol": "decision",
+          "line": 205
+        },
+        {
+          "symbol": "judgedCount",
+          "line": 235
+        },
+        {
+          "symbol": "dirty",
+          "line": 241
+        },
+        {
+          "symbol": "attemptFiles",
+          "line": 314
+        },
+        {
+          "symbol": "attemptSource",
+          "line": 315
+        },
+        {
+          "symbol": "attemptAuthor",
+          "line": 316
+        },
+        {
+          "symbol": "attemptNo",
+          "line": 320
+        },
+        {
+          "symbol": "reviewArgs",
+          "line": 321
+        },
+        {
+          "symbol": "errAttempt",
+          "line": 347
+        },
+        {
+          "symbol": "attempt",
+          "line": 375
+        },
+        {
+          "symbol": "hasSerious",
+          "line": 412
+        },
+        {
+          "symbol": "adjPass",
+          "line": 413
+        },
+        {
+          "symbol": "exhausted",
+          "line": 438
+        },
+        {
+          "symbol": "adjudicate",
+          "line": 474
+        },
+        {
+          "symbol": "runId",
+          "line": 475
+        },
+        {
+          "symbol": "clampAttempts",
+          "line": 479
+        },
+        {
+          "symbol": "n",
+          "line": 480
+        }
+      ]
+    },
+    {
+      "file": "lib/plan-review.js",
+      "size": 14714,
+      "chars": 8727,
+      "truncated": true,
+      "totalLines": 319,
+      "visibleLines": 243,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "STATUSES",
+          "line": 17
+        },
+        {
+          "symbol": "normSpace",
+          "line": 19
+        },
+        {
+          "symbol": "ADJUDICATOR_SYSTEM",
+          "line": 25
+        },
+        {
+          "symbol": "buildAdjudicationMessages",
+          "line": 50
+        },
+        {
+          "symbol": "list",
+          "line": 54
+        },
+        {
+          "symbol": "at",
+          "line": 55
+        },
+        {
+          "symbol": "sections",
+          "line": 64
+        },
+        {
+          "symbol": "TRADEOFF_LABEL",
+          "line": 86
+        },
+        {
+          "symbol": "checkPlanDeclaration",
+          "line": 96
+        },
+        {
+          "symbol": "s",
+          "line": 97
+        },
+        {
+          "symbol": "re",
+          "line": 98
+        },
+        {
+          "symbol": "sawLabel",
+          "line": 100
+        },
+        {
+          "symbol": "bareNone",
+          "line": 101
+        },
+        {
+          "symbol": "nl1",
+          "line": 105
+        },
+        {
+          "symbol": "line",
+          "line": 106
+        },
+        {
+          "symbol": "nl2",
+          "line": 107
+        },
+        {
+          "symbol": "next",
+          "line": 108
+        },
+        {
+          "symbol": "body",
+          "line": 109
+        },
+        {
+          "symbol": "CORRECTION_HEADING",
+          "line": 129
+        },
+        {
+          "symbol": "SECTION_STOP",
+          "line": 131
+        },
+        {
+          "symbol": "LOCATION_REF",
+          "line": 133
+        },
+        {
+          "symbol": "checkCorrectionRecords",
+          "line": 140
+        },
+        {
+          "symbol": "lines",
+          "line": 141
+        },
+        {
+          "symbol": "start",
+          "line": 142
+        },
+        {
+          "symbol": "items",
+          "line": 147
+        },
+        {
+          "symbol": "inline",
+          "line": 149
+        },
+        {
+          "symbol": "raw",
+          "line": 152
+        },
+        {
+          "symbol": "ln",
+          "line": 153
+        },
+        {
+          "symbol": "notes",
+          "line": 160
+        },
+        {
+          "symbol": "parseAdjudication",
+          "line": 172
+        },
+        {
+          "symbol": "j",
+          "line": 173
+        },
+        {
+          "symbol": "normalizeNewFindings",
+          "line": 185
+        },
+        {
+          "symbol": "out",
+          "line": 186
+        },
+        {
+          "symbol": "rejected",
+          "line": 187
+        },
+        {
+          "symbol": "msg",
+          "line": 190
+        },
+        {
+          "symbol": "quoteInPlan",
+          "line": 208
+        },
+        {
+          "symbol": "r",
+          "line": 209
+        },
+        {
+          "symbol": "head",
+          "line": 212
+        },
+        {
+          "symbol": "collectDecisions",
+          "line": 217
+        },
+        {
+          "symbol": "decided",
+          "line": 218
+        },
+        {
+          "symbol": "invalid",
+          "line": 219
+        },
+        {
+          "symbol": "id",
+          "line": 222
+        },
+        {
+          "symbol": "status",
+          "line": 223
+        },
+        {
+          "symbol": "applyAdjudication",
+          "line": 241
+        },
+        {
+          "symbol": "findings",
+          "line": 242
+        }
+      ]
+    },
+    {
+      "file": "lib/render.js",
+      "size": 12242,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 285,
+      "visibleLines": 43,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "SEV_LABEL",
+          "line": 8
+        },
+        {
+          "symbol": "VERDICT_LABEL",
+          "line": 9
+        },
+        {
+          "symbol": "ADJ_LABEL",
+          "line": 14
+        },
+        {
+          "symbol": "ACTION_LABEL",
+          "line": 20
+        },
+        {
+          "symbol": "where",
+          "line": 27
+        },
+        {
+          "symbol": "file",
+          "line": 28
+        },
+        {
+          "symbol": "passLabel",
+          "line": 32
+        },
+        {
+          "symbol": "findingLine",
+          "line": 38
+        },
+        {
+          "symbol": "sev",
+          "line": 39
+        },
+        {
+          "symbol": "from",
+          "line": 40
+        },
+        {
+          "symbol": "adj",
+          "line": 41
+        },
+        {
+          "symbol": "ver",
+          "line": 42
+        },
+        {
+          "symbol": "agree",
+          "line": 43
+        }
+      ]
+    },
+    {
+      "file": "lib/trust.js",
+      "size": 8704,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 174,
+      "visibleLines": 31,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": []
+    },
+    {
+      "file": "lib/workspace.js",
+      "size": 8314,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 211,
+      "visibleLines": 33,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "IGNORED_DIRS",
+          "line": 15
+        },
+        {
+          "symbol": "MAX_LINES_PER_READ",
+          "line": 16
+        },
+        {
+          "symbol": "MAX_GREP_FILES",
+          "line": 17
+        },
+        {
+          "symbol": "MAX_GREP_MATCHES",
+          "line": 18
+        },
+        {
+          "symbol": "MAX_LIST_ENTRIES",
+          "line": 19
+        },
+        {
+          "symbol": "MAX_LOOKUP_CHARS_PER_ROUND",
+          "line": 20
+        },
+        {
+          "symbol": "isSubPath",
+          "line": 22
+        },
+        {
+          "symbol": "normRoot",
+          "line": 23
+        },
+        {
+          "symbol": "normTarget",
+          "line": 24
+        },
+        {
+          "symbol": "prefix",
+          "line": 26
+        },
+        {
+          "symbol": "findGitRoot",
+          "line": 30
+        },
+        {
+          "symbol": "cur",
+          "line": 31
+        },
+        {
+          "symbol": "home",
+          "line": 32
+        }
+      ]
+    },
+    {
+      "file": "lib/verify.js",
+      "size": 5965,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 154,
+      "visibleLines": 46,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "normPath",
+          "line": 8
+        },
+        {
+          "symbol": "basename",
+          "line": 12
+        },
+        {
+          "symbol": "s",
+          "line": 13
+        },
+        {
+          "symbol": "i",
+          "line": 14
+        },
+        {
+          "symbol": "normSpace",
+          "line": 18
+        },
+        {
+          "symbol": "stripEvidencePrefixes",
+          "line": 22
+        },
+        {
+          "symbol": "parseLineRange",
+          "line": 30
+        },
+        {
+          "symbol": "s",
+          "line": 31
+        },
+        {
+          "symbol": "m",
+          "line": 33
+        },
+        {
+          "symbol": "a",
+          "line": 35
+        },
+        {
+          "symbol": "b",
+          "line": 36
+        },
+        {
+          "symbol": "buildEvidenceIndex",
+          "line": 45
+        }
+      ]
+    },
+    {
+      "file": "lib/models.js",
+      "size": 4168,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 101,
+      "visibleLines": 27,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "FAMILY_RULES",
+          "line": 9
+        },
+        {
+          "symbol": "normalizeModelId",
+          "line": 26
+        },
+        {
+          "symbol": "s",
+          "line": 27
+        }
+      ]
+    },
+    {
+      "file": "scripts/review-stats.mjs",
+      "size": 8101,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 183,
+      "visibleLines": 38,
+      "kind": "code",
+      "score": 61,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "BASE",
+          "line": 20
+        },
+        {
+          "symbol": "readJsonl",
+          "line": 22
+        },
+        {
+          "symbol": "out",
+          "line": 24
+        },
+        {
+          "symbol": "history",
+          "line": 32
+        },
+        {
+          "symbol": "resolutions",
+          "line": 33
+        },
+        {
+          "symbol": "json",
+          "line": 34
+        },
+        {
+          "symbol": "okRuns",
+          "line": 36
+        },
+        {
+          "symbol": "failedRuns",
+          "line": 37
+        },
+        {
+          "symbol": "withPlan",
+          "line": 38
+        }
+      ]
+    },
+    {
+      "file": "package.json",
+      "size": 975,
+      "chars": 861,
+      "truncated": false,
+      "totalLines": 42,
+      "visibleLines": 42,
+      "kind": "config",
+      "score": 55,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "test/run.mjs",
+      "size": 91143,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 1795,
+      "visibleLines": 18,
+      "kind": "code",
+      "score": 51,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "test/judge-direct.mjs",
+      "size": 3210,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 49,
+      "visibleLines": 22,
+      "kind": "code",
+      "score": 51,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "home",
+          "line": 6
+        },
+        {
+          "symbol": "key",
+          "line": 7
+        },
+        {
+          "symbol": "port",
+          "line": 8
+        },
+        {
+          "symbol": "report",
+          "line": 9
+        },
+        {
+          "symbol": "numbered",
+          "line": 10
+        },
+        {
+          "symbol": "system",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "file": "test/smoke.mjs",
+      "size": 1520,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 41,
+      "visibleLines": 37,
+      "kind": "code",
+      "score": 51,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "cfg",
+          "line": 9
+        },
+        {
+          "symbol": "buggy",
+          "line": 23
+        },
+        {
+          "symbol": "qty",
+          "line": 25
+        },
+        {
+          "symbol": "total",
+          "line": 26
+        },
+        {
+          "symbol": "sql",
+          "line": 27
+        },
+        {
+          "symbol": "r",
+          "line": 31
+        }
+      ]
+    },
+    {
+      "file": "CHANGELOG.md",
+      "size": 26693,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 310,
+      "visibleLines": 21,
+      "kind": "doc",
+      "score": 35,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "README.md",
+      "size": 26002,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 294,
+      "visibleLines": 31,
+      "kind": "doc",
+      "score": 35,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "DESIGN.md",
+      "size": 10750,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 183,
+      "visibleLines": 39,
+      "kind": "doc",
+      "score": 35,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "REVIEW-REPORT.md",
+      "size": 10675,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 66,
+      "visibleLines": 17,
+      "kind": "doc",
+      "score": 35,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "cordis.patch.yml",
+      "size": 3358,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 38,
+      "visibleLines": 23,
+      "kind": "config",
+      "score": 30,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "LICENSE",
+      "size": 1063,
+      "chars": 1063,
+      "truncated": false,
+      "totalLines": 22,
+      "visibleLines": 22,
+      "kind": "config",
+      "score": 30,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "docs/guide/01-command-trigger.md",
+      "size": 11036,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 188,
+      "visibleLines": 36,
+      "kind": "doc",
+      "score": 27,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "docs/guide/README.md",
+      "size": 5903,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 101,
+      "visibleLines": 46,
+      "kind": "doc",
+      "score": 27,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "test/judge-content.txt",
+      "size": 4622,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 1,
+      "visibleLines": 1,
+      "kind": "doc",
+      "score": 16,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": ".gitignore",
+      "size": 34,
+      "chars": 34,
+      "truncated": false,
+      "totalLines": 4,
+      "visibleLines": 4,
+      "kind": "config",
+      "score": 15,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "test/judge-raw.json",
+      "size": 61410,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 1,
+      "visibleLines": 1,
+      "kind": "config",
+      "score": 11,
+      "inDegree": 0,
+      "symbols": []
+    }
+  ],
+  "candidates": [
+    {
+      "file": "index.js",
+      "size": 37830,
+      "score": 170,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "client.js",
+      "size": 13944,
+      "score": 170,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/review.js",
+      "size": 31561,
+      "score": 96,
+      "inDegree": 4,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/resolve.js",
+      "size": 12505,
+      "score": 96,
+      "inDegree": 3,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/model-catalog.js",
+      "size": 8607,
+      "score": 96,
+      "inDegree": 3,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/files.js",
+      "size": 7760,
+      "score": 96,
+      "inDegree": 3,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/llm.js",
+      "size": 3457,
+      "score": 96,
+      "inDegree": 5,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/history.js",
+      "size": 2822,
+      "score": 96,
+      "inDegree": 3,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/json-util.js",
+      "size": 2408,
+      "score": 96,
+      "inDegree": 5,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/judge.js",
+      "size": 21246,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/plan-review.js",
+      "size": 14714,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/render.js",
+      "size": 12242,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/trust.js",
+      "size": 8704,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/workspace.js",
+      "size": 8314,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/verify.js",
+      "size": 5965,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/models.js",
+      "size": 4168,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "scripts/review-stats.mjs",
+      "size": 8101,
+      "score": 61,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "package.json",
+      "size": 975,
+      "score": 55,
+      "inDegree": 0,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "test/run.mjs",
+      "size": 91143,
+      "score": 51,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "test/judge-direct.mjs",
+      "size": 3210,
+      "score": 51,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "test/smoke.mjs",
+      "size": 1520,
+      "score": 51,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "CHANGELOG.md",
+      "size": 26693,
+      "score": 35,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "README.md",
+      "size": 26002,
+      "score": 35,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "DESIGN.md",
+      "size": 10750,
+      "score": 35,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "REVIEW-REPORT.md",
+      "size": 10675,
+      "score": 35,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "cordis.patch.yml",
+      "size": 3358,
+      "score": 30,
+      "inDegree": 0,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "LICENSE",
+      "size": 1063,
+      "score": 30,
+      "inDegree": 0,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "docs/guide/01-command-trigger.md",
+      "size": 11036,
+      "score": 27,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "docs/guide/README.md",
+      "size": 5903,
+      "score": 27,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "test/judge-content.txt",
+      "size": 4622,
+      "score": 16,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": ".gitignore",
+      "size": 34,
+      "score": 15,
+      "inDegree": 0,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "test/judge-raw.json",
+      "size": 61410,
+      "score": 11,
+      "inDegree": 0,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    }
+  ],
+  "coverage": {
+    "candidates": 32,
+    "collectOverflow": 0,
+    "selected": 32,
+    "droppedByLimit": 0,
+    "droppedByLimitNames": [],
+    "truncatedFiles": [
+      {
+        "file": "lib/plan-review.js",
+        "chars": 8727,
+        "size": 14714,
+        "totalLines": 319,
+        "visibleLines": 243
+      },
+      {
+        "file": "lib/render.js",
+        "chars": 1200,
+        "size": 12242,
+        "totalLines": 285,
+        "visibleLines": 43
+      },
+      {
+        "file": "lib/trust.js",
+        "chars": 1200,
+        "size": 8704,
+        "totalLines": 174,
+        "visibleLines": 31
+      },
+      {
+        "file": "lib/workspace.js",
+        "chars": 1200,
+        "size": 8314,
+        "totalLines": 211,
+        "visibleLines": 33
+      },
+      {
+        "file": "lib/verify.js",
+        "chars": 1200,
+        "size": 5965,
+        "totalLines": 154,
+        "visibleLines": 46
+      },
+      {
+        "file": "lib/models.js",
+        "chars": 1200,
+        "size": 4168,
+        "totalLines": 101,
+        "visibleLines": 27
+      },
+      {
+        "file": "scripts/review-stats.mjs",
+        "chars": 1200,
+        "size": 8101,
+        "totalLines": 183,
+        "visibleLines": 38
+      },
+      {
+        "file": "test/run.mjs",
+        "chars": 1200,
+        "size": 91143,
+        "totalLines": 1795,
+        "visibleLines": 18
+      },
+      {
+        "file": "test/judge-direct.mjs",
+        "chars": 1200,
+        "size": 3210,
+        "totalLines": 49,
+        "visibleLines": 22
+      },
+      {
+        "file": "test/smoke.mjs",
+        "chars": 1200,
+        "size": 1520,
+        "totalLines": 41,
+        "visibleLines": 37
+      },
+      {
+        "file": "CHANGELOG.md",
+        "chars": 1200,
+        "size": 26693,
+        "totalLines": 310,
+        "visibleLines": 21
+      },
+      {
+        "file": "README.md",
+        "chars": 1200,
+        "size": 26002,
+        "totalLines": 294,
+        "visibleLines": 31
+      },
+      {
+        "file": "DESIGN.md",
+        "chars": 1200,
+        "size": 10750,
+        "totalLines": 183,
+        "visibleLines": 39
+      },
+      {
+        "file": "REVIEW-REPORT.md",
+        "chars": 1200,
+        "size": 10675,
+        "totalLines": 66,
+        "visibleLines": 17
+      },
+      {
+        "file": "cordis.patch.yml",
+        "chars": 1200,
+        "size": 3358,
+        "totalLines": 38,
+        "visibleLines": 23
+      },
+      {
+        "file": "docs/guide/01-command-trigger.md",
+        "chars": 1200,
+        "size": 11036,
+        "totalLines": 188,
+        "visibleLines": 36
+      },
+      {
+        "file": "docs/guide/README.md",
+        "chars": 1200,
+        "size": 5903,
+        "totalLines": 101,
+        "visibleLines": 46
+      },
+      {
+        "file": "test/judge-content.txt",
+        "chars": 1200,
+        "size": 4622,
+        "totalLines": 1,
+        "visibleLines": 1
+      },
+      {
+        "file": "test/judge-raw.json",
+        "chars": 1200,
+        "size": 61410,
+        "totalLines": 1,
+        "visibleLines": 1
+      }
+    ],
+    "scores": {
+      "index.js": 170,
+      "client.js": 170,
+      "lib/review.js": 96,
+      "lib/resolve.js": 96,
+      "lib/model-catalog.js": 96,
+      "lib/files.js": 96,
+      "lib/llm.js": 96,
+      "lib/history.js": 96,
+      "lib/json-util.js": 96,
+      "lib/judge.js": 86,
+      "lib/plan-review.js": 86,
+      "lib/render.js": 86,
+      "lib/trust.js": 86,
+      "lib/workspace.js": 86,
+      "lib/verify.js": 86,
+      "lib/models.js": 86,
+      "scripts/review-stats.mjs": 61,
+      "package.json": 55,
+      "test/run.mjs": 51,
+      "test/judge-direct.mjs": 51,
+      "test/smoke.mjs": 51,
+      "CHANGELOG.md": 35,
+      "README.md": 35,
+      "DESIGN.md": 35,
+      "REVIEW-REPORT.md": 35,
+      "cordis.patch.yml": 30,
+      "LICENSE": 30,
+      "docs/guide/01-command-trigger.md": 27,
+      "docs/guide/README.md": 27,
+      "test/judge-content.txt": 16,
+      ".gitignore": 15,
+      "test/judge-raw.json": 11
+    }
+  },
+  "citations": [
+    {
+      "file": "index.js",
+      "line": 117,
+      "endLine": 130,
+      "status": "verified"
+    },
+    {
+      "file": "lib/judge.js",
+      "line": 139,
+      "endLine": 160,
+      "status": "verified"
+    },
+    {
+      "file": "lib/resolve.js",
+      "line": 182,
+      "endLine": 213,
+      "status": "verified"
+    },
+    {
+      "file": "lib/judge.js",
+      "line": 408,
+      "endLine": 470,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 168,
+      "endLine": 175,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 551,
+      "endLine": 577,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 584,
+      "endLine": 652,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 614,
+      "endLine": 637,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 427,
+      "endLine": 471,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 449,
+      "endLine": 471,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 673,
+      "endLine": 680,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 380,
+      "endLine": 550,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 100,
+      "endLine": 113,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 141,
+      "endLine": 177,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 544,
+      "endLine": 681,
+      "status": "verified"
+    },
+    {
+      "file": "lib/files.js",
+      "line": 86,
+      "endLine": 119,
+      "status": "verified"
+    },
+    {
+      "file": "lib/files.js",
+      "line": 122,
+      "endLine": 133,
+      "status": "verified"
+    },
+    {
+      "file": "lib/files.js",
+      "line": 142,
+      "endLine": 172,
+      "status": "verified"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "line": 96,
+      "endLine": 125,
+      "status": "verified"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "line": 140,
+      "endLine": 167,
+      "status": "verified"
+    },
+    {
+      "file": "lib/model-catalog.js",
+      "line": 69,
+      "endLine": 137,
+      "status": "verified"
+    },
+    {
+      "file": "lib/model-catalog.js",
+      "line": 140,
+      "endLine": 142,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 218,
+      "endLine": 265,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 167,
+      "endLine": 215,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 121,
+      "endLine": 151,
+      "status": "verified"
+    },
+    {
+      "file": "lib/files.js",
+      "line": 79,
+      "endLine": 83,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 30,
+      "endLine": 80,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 97,
+      "endLine": 102,
+      "status": "verified"
+    },
+    {
+      "file": "lib/review.js",
+      "line": 88,
+      "endLine": 95,
+      "status": "verified"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "line": 241,
+      "endLine": 319,
+      "status": "unverifiable",
+      "note": "行号(241-319)在文件内但超出可见范围(可见 243 行)"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "line": 50,
+      "endLine": 80,
+      "status": "verified"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "line": 172,
+      "endLine": 182,
+      "status": "verified"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "line": 217,
+      "endLine": 235,
+      "status": "verified"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "line": 208,
+      "endLine": 214,
+      "status": "verified"
+    },
+    {
+      "file": "lib/resolve.js",
+      "line": 61,
+      "endLine": 84,
+      "status": "verified"
+    },
+    {
+      "file": "lib/resolve.js",
+      "line": 25,
+      "endLine": 28,
+      "status": "verified"
+    },
+    {
+      "file": "lib/resolve.js",
+      "line": 31,
+      "endLine": 40,
+      "status": "verified"
+    },
+    {
+      "file": "lib/history.js",
+      "line": 20,
+      "endLine": 54,
+      "status": "verified"
+    },
+    {
+      "file": "lib/json-util.js",
+      "line": 40,
+      "endLine": 57,
+      "status": "verified"
+    },
+    {
+      "file": "lib/resolve.js",
+      "line": 182,
+      "endLine": 213,
+      "status": "verified"
+    },
+    {
+      "file": "lib/judge.js",
+      "line": 139,
+      "endLine": 471,
+      "status": "verified"
+    },
+    {
+      "file": "lib/judge.js",
+      "line": 93,
+      "endLine": 121,
+      "status": "verified"
+    }
+  ],
+  "anchors": [
+    {
+      "file": "lib/plan-review.js",
+      "symbol": "applyAdjudication",
+      "line": 241,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/judge.js",
+      "symbol": "buildRedoBrief",
+      "line": 93,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/judge.js",
+      "symbol": "_adjudicate",
+      "line": 139,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/resolve.js",
+      "symbol": "resolveReview",
+      "line": 182,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/json-util.js",
+      "symbol": "toLosslessJson",
+      "line": 40,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/history.js",
+      "symbol": "recordReview",
+      "line": 20,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/resolve.js",
+      "symbol": "assignFindingIds",
+      "line": 31,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/resolve.js",
+      "symbol": "newReviewId",
+      "line": 25,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/resolve.js",
+      "symbol": "saveReviewRecord",
+      "line": 61,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "symbol": "quoteInPlan",
+      "line": 208,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "symbol": "collectDecisions",
+      "line": 217,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "symbol": "parseAdjudication",
+      "line": 172,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "symbol": "buildAdjudicationMessages",
+      "line": 50,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "symbol": "applyAdjudication",
+      "line": 241,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/review.js",
+      "symbol": "enforceVerdict",
+      "line": 88,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/review.js",
+      "symbol": "parseLookupAction",
+      "line": 97,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/review.js",
+      "symbol": "parseVerdict",
+      "line": 30,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/files.js",
+      "symbol": "numberLines",
+      "line": 79,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/review.js",
+      "symbol": "evidenceWindows",
+      "line": 121,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/review.js",
+      "symbol": "fileEvidence",
+      "line": 167,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/review.js",
+      "symbol": "collectEvidenceBlocks",
+      "line": 218,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/model-catalog.js",
+      "symbol": "resolveModel",
+      "line": 140,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/model-catalog.js",
+      "symbol": "resolveModelId",
+      "line": 69,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "symbol": "checkCorrectionRecords",
+      "line": 140,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/plan-review.js",
+      "symbol": "checkPlanDeclaration",
+      "line": 96,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/files.js",
+      "symbol": "resolveDiff",
+      "line": 142,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/files.js",
+      "symbol": "resolvePlan",
+      "line": 122,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/files.js",
+      "symbol": "resolveFiles",
+      "line": 86,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/review.js",
+      "symbol": "review",
+      "line": 544,
+      "status": "resolved"
+    },
+    {
+      "file": "index.js",
+      "symbol": "TOOL",
+      "line": 141,
+      "status": "resolved"
+    },
+    {
+      "file": "index.js",
+      "symbol": "mergeConfig",
+      "line": 100,
+      "status": "resolved"
+    },
+    {
+      "file": "index.js",
+      "symbol": "apply",
+      "line": 380,
+      "status": "resolved"
+    }
+  ],
+  "unresolvedAnchors": [
+    {
+      "file": "lib/trust.js",
+      "symbol": "createRequestGate",
+      "line": null,
+      "status": "unresolved",
+      "reason": "符号索引中没有该符号（可能未抽到或模型杜撰）"
+    }
+  ],
+  "verification": {
+    "verified": 41,
+    "unverified": 0,
+    "unverifiable": 1,
+    "anchorsResolved": 32,
+    "anchorsUnresolved": 1
+  }
+}

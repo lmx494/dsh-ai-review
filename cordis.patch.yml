@@ -15,8 +15,6 @@
         # apiKeyFile: '~/.dsh/openai-gateway/api-key'   # 也可用 apiKey 直接给，或环境变量 DSH_OPENAI_GATEWAY_API_KEY
         # reviewerModel: 'kimi/kimi-k3'                 # 必填：本机网关上的审查模型（应与常见执行模型家族错开；插件无内置默认，不配则调用时必须传 model）
         # reviewerFallbacks: []                         # 同源冲突时的异源备选池
-        # panelModels: []                               # 仅在调用方显式传 panel:true 时使用的第二异源模型池
-        # panelSize: 2
         # reviewTimeoutMs: 180000        # 单次裁判调用上限
         # reviewTotalTimeoutMs: 600000   # 整个 review 总时限（摘录+补证+多轮裁判合计）；0=不限
         # evidenceTimeoutMs: 120000

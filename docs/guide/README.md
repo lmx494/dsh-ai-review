@@ -44,7 +44,7 @@
 | --- | --- | --- |
 | 1 触发 | 命令注入指令（指向 `ai_adjudicate`），或模型自主调用 | [index.js](../../index.js#L497-L535)、[工具注册 L386-L405](../../index.js#L386-L405) |
 | 2 送证 | 解析 files/plan/diff、标注行号、分块 | [lib/files.js](../../lib/files.js) |
-| 3 选裁判 | 家族隔离、裸名解析、Panel | [lib/models.js](../../lib/models.js)、[lib/model-catalog.js](../../lib/model-catalog.js) |
+| 3 选裁判 | 家族隔离、裸名解析 | [lib/models.js](../../lib/models.js)、[lib/model-catalog.js](../../lib/model-catalog.js) |
 | 4 调模型 | 唯一网络出口 | [lib/llm.js](../../lib/llm.js) |
 | 5 解析/核验 | 提取 JSON、引文反查 | [lib/json-util.js](../../lib/json-util.js)、[lib/verify.js](../../lib/verify.js) |
 | 6 两遍裁决 | 先盲审，再按 plan 裁决 | [lib/plan-review.js](../../lib/plan-review.js) |
